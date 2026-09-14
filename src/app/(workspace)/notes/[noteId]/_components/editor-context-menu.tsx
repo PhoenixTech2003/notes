@@ -33,7 +33,7 @@ import {
   UnderlineIcon,
   UnlinkIcon,
 } from "lucide-react";
-import { Fragment, type ReactNode } from "react";
+import { Fragment, useMemo, type ReactNode } from "react";
 import {
   ContextMenu,
   ContextMenuCheckboxItem,
@@ -54,6 +54,8 @@ import {
   TABLE_ACTION_GROUPS,
   TEXT_COLOURS,
 } from "./editor-extensions";
+
+import { normalizeWord, spellCheckKey, spellingAt } from "./spell-check";
 
 type Command = (chain: ChainedCommands) => ChainedCommands;
 
@@ -127,41 +129,27 @@ type EditorContextMenuProps = {
   onNotice: (notice: { text: string } | null) => void;
 };
 
-/**
- * Spell check keeps the browser's spelling suggestions on right-click;
- * Alt+right-click opens formatting. Shift+right-click and touch stay native.
- */
 export function EditorContextMenu({
   children,
-  spellCheck,
   ...props
-}: EditorContextMenuProps & { children: ReactNode; spellCheck: boolean }) {
+}: EditorContextMenuProps & { children: ReactNode }) {
   const { editor } = props;
 
   return (
     <ContextMenu>
       <ContextMenuTrigger
         className="select-text"
-        style={{ WebkitTouchCallout: "default" }}
-        onTouchStart={(event) => event.preventBaseUIHandler()}
         onContextMenu={(event) => {
-          const touch =
-            event.nativeEvent instanceof PointerEvent &&
-            event.nativeEvent.pointerType === "touch";
-          if (event.shiftKey || touch || (spellCheck && !event.altKey)) {
-            event.preventBaseUIHandler();
-            // The menu also blocks the browser's menu from a document listener.
-            event.nativeEvent.stopImmediatePropagation();
-            return;
-          }
-
           // Right-clicking outside the selection moves the cursor there first.
           const at = editor.view.posAtCoords({
             left: event.clientX,
             top: event.clientY,
           });
           const { from, to } = editor.state.selection;
-          if (at && (at.pos < from || at.pos > to)) {
+          if (
+            at &&
+            (spellingAt(editor.state, at.pos) || at.pos < from || at.pos > to)
+          ) {
             editor.commands.setTextSelection(at.pos);
           }
         }}
@@ -185,6 +173,7 @@ function EditorMenuItems({
   const state = useEditorState({
     editor,
     selector: ({ editor: ed }) => ({
+      spelling: spellingAt(ed.state),
       hasSelection: !ed.state.selection.empty,
       link: ed.isActive("link")
         ? ((ed.getAttributes("link").href as string | undefined) ?? "")
@@ -219,6 +208,16 @@ function EditorMenuItems({
     }),
   });
   const { table, language, link } = state;
+  const misspelling = state.spelling;
+  const misspelledWord = misspelling?.word;
+  const checker = spellCheckKey.getState(editor.state)?.checker;
+  const suggestions = useMemo(
+    () =>
+      misspelledWord && checker
+        ? checker.suggest(normalizeWord(misspelledWord)).slice(0, 5)
+        : [],
+    [checker, misspelledWord],
+  );
 
   const shortcut = (...keys: string[]) =>
     modifierKey === "⌘"
@@ -238,6 +237,46 @@ function EditorMenuItems({
 
   return (
     <>
+      {misspelling && (
+        <>
+          {suggestions.length ? (
+            suggestions.map((suggestion) => (
+              <ContextMenuItem
+                key={suggestion}
+                onClick={() => {
+                  // Read the current range so intervening edits cannot replace stale text.
+                  const current = spellingAt(editor.state);
+                  if (current?.word !== misspelling.word) return;
+                  editor.view.dispatch(
+                    editor.state.tr.insertText(
+                      suggestion,
+                      current.from,
+                      current.to,
+                    ),
+                  );
+                  editor.commands.focus();
+                }}
+              >
+                {suggestion}
+              </ContextMenuItem>
+            ))
+          ) : (
+            <ContextMenuItem disabled>No spelling suggestions</ContextMenuItem>
+          )}
+          <ContextMenuItem
+            onClick={() => {
+              editor.view.dispatch(
+                editor.state.tr.setMeta(spellCheckKey, {
+                  ignore: misspelling.word,
+                }),
+              );
+            }}
+          >
+            Ignore all
+          </ContextMenuItem>
+          <ContextMenuSeparator />
+        </>
+      )}
       <ContextMenuItem
         disabled={!state.hasSelection}
         onClick={() =>

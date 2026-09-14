@@ -67,6 +67,7 @@ import {
 import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
 import { pluralize } from "@/lib/utils";
+import { SpellCheck, spellCheckKey } from "./spell-check";
 import { EditorContextMenu } from "./editor-context-menu";
 import { ToolButton, ToolDivider } from "./editor-controls";
 import {
@@ -134,6 +135,7 @@ export function NoteEditor({
     {
       extensions: [
         ...editorExtensions,
+        SpellCheck,
         FileHandler.configure({
           allowedMimeTypes: [
             "image/jpeg",
@@ -205,7 +207,7 @@ export function NoteEditor({
           class: "tiptap",
           "aria-label": "Note body",
           "aria-multiline": "true",
-          spellcheck: "true",
+          spellcheck: "false",
         },
       },
     },
@@ -256,21 +258,8 @@ function EditorSurface({
 }) {
   const [moreToolsOpen, setMoreToolsOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
-  const [spellCheck, setSpellCheck] = useState(true);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const titleRef = useRef<HTMLTextAreaElement>(null);
-
-  useEffect(() => {
-    editor.setOptions({
-      editorProps: {
-        ...editor.options.editorProps,
-        attributes: {
-          ...editor.options.editorProps.attributes,
-          spellcheck: String(spellCheck),
-        },
-      },
-    });
-  }, [editor, spellCheck]);
 
   // Grow the title to fit its text so it never scrolls, including when the sheet resizes.
   useLayoutEffect(() => {
@@ -313,6 +302,10 @@ function EditorSurface({
   const state = useEditorState({
     editor,
     selector: ({ editor: ed }) => ({
+      spelling: {
+        enabled: spellCheckKey.getState(ed.state)!.enabled,
+        status: spellCheckKey.getState(ed.state)!.status,
+      },
       bold: ed.isActive("bold"),
       italic: ed.isActive("italic"),
       underline: ed.isActive("underline"),
@@ -557,8 +550,14 @@ function EditorSurface({
           <div className="ml-auto flex shrink-0 items-center gap-0.5">
             <ToolButton
               label="Spell check"
-              active={spellCheck}
-              onClick={() => setSpellCheck((enabled) => !enabled)}
+              active={state.spelling.enabled}
+              onClick={() =>
+                editor.view.dispatch(
+                  editor.state.tr.setMeta(spellCheckKey, {
+                    enabled: !state.spelling.enabled,
+                  }),
+                )
+              }
             >
               <SpellCheckIcon />
             </ToolButton>
@@ -794,13 +793,12 @@ function EditorSurface({
               }}
               placeholder="Untitled"
               aria-label="Note title"
-              spellCheck={spellCheck}
+              spellCheck={false}
               rows={1}
               className="min-h-0 resize-none overflow-hidden rounded-none border-0 bg-transparent p-0 font-serif text-3xl leading-tight font-semibold tracking-tight shadow-none placeholder:text-muted-foreground/60 focus-visible:ring-0 md:text-4xl dark:bg-transparent"
             />
             <EditorContextMenu
               editor={editor}
-              spellCheck={spellCheck}
               onEditLink={() => {
                 if (rail !== "link") openRail("link");
               }}
@@ -814,10 +812,13 @@ function EditorSurface({
       </div>
 
       <footer className="flex shrink-0 flex-wrap items-center justify-end gap-x-4 gap-y-1 border-t px-4 py-2 text-xs text-muted-foreground tabular-nums">
-        {spellCheck && (
-          <span className="mr-auto">
-            Right-click for spelling suggestions · Alt+right-click for
-            formatting
+        {state.spelling.enabled && (
+          <span className="mr-auto" role="status">
+            {state.spelling.status === "loading"
+              ? "Loading English spell check…"
+              : state.spelling.status === "error"
+                ? "Spell check unavailable. Reload to retry."
+                : "English (US) spell check · Right-click an underlined word"}
           </span>
         )}
         <span>{pluralize(state.words, "word")}</span>
