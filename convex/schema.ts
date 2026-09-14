@@ -1,0 +1,31 @@
+import { defineSchema, defineTable } from "convex/server";
+import { v } from "convex/values";
+import { folderFields, noteFields } from "./validators";
+
+export default defineSchema({
+  folders: defineTable(folderFields)
+    .index("by_ownerId_and_parentId", ["ownerId", "parentId"])
+    .index("by_ownerId", ["ownerId"])
+    .searchIndex("search_name", {
+      searchField: "name",
+      filterFields: ["ownerId"],
+    }),
+  notes: defineTable(noteFields)
+    .index("by_ownerId_and_folderId", ["ownerId", "folderId"])
+    .index("by_ownerId", ["ownerId"]),
+  noteContents: defineTable({
+    noteId: v.id("notes"),
+    ownerId: v.string(),
+    content: v.string(),
+    searchText: v.string(),
+  })
+    .index("by_noteId", ["noteId"])
+    .searchIndex("search_text", {
+      searchField: "searchText",
+      filterFields: ["ownerId"],
+    }),
+  attachments: defineTable({
+    noteId: v.id("notes"),
+    storageId: v.id("_storage"),
+  }).index("by_noteId", ["noteId"]),
+});

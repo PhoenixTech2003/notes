@@ -1,0 +1,154 @@
+"use client";
+
+import { authClient } from "@/lib/auth-client";
+import { AppIcon } from "@/app/_components/app-icon";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+import {
+  ChevronsUpDownIcon,
+  FolderPlusIcon,
+  LogOutIcon,
+  SearchIcon,
+} from "lucide-react";
+import { ThemeToggle } from "@/app/_components/theme-toggle";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { Kbd, KbdGroup } from "@/components/ui/kbd";
+import {
+  Sidebar,
+  SidebarContent,
+  SidebarFooter,
+  SidebarGroup,
+  SidebarGroupAction,
+  SidebarGroupContent,
+  SidebarGroupLabel,
+  SidebarHeader,
+  SidebarMenu,
+  SidebarMenuButton,
+  SidebarMenuItem,
+  SidebarRail,
+  useSidebar,
+} from "@/components/ui/sidebar";
+import { useModifierKey } from "@/hooks/use-modifier-key";
+import { CreateFolderDialog } from "./create-folder-dialog";
+import { FolderTree } from "./folder-tree";
+import { useOpenSearch } from "./search-command";
+import { useWorkspace } from "./workspace-provider";
+
+export function AppSidebar() {
+  const [creating, setCreating] = useState(false);
+  const openSearch = useOpenSearch();
+  const { setOpenMobile } = useSidebar();
+  const modifierKey = useModifierKey();
+
+  return (
+    <Sidebar>
+      <SidebarHeader className="h-12 flex-row items-center border-b px-4">
+        <Link
+          href="/"
+          className="flex items-center gap-2 text-[0.9375rem] font-semibold tracking-tight"
+        >
+          <AppIcon />
+          Notes
+        </Link>
+        <ThemeToggle className="-mr-1.5 ml-auto" />
+      </SidebarHeader>
+
+      <SidebarContent>
+        <SidebarGroup className="pb-0">
+          <SidebarMenu>
+            <SidebarMenuItem>
+              <SidebarMenuButton
+                onClick={() => {
+                  setOpenMobile(false);
+                  openSearch();
+                }}
+              >
+                <SearchIcon />
+                <span>Search</span>
+                <KbdGroup className="ml-auto">
+                  <Kbd>{modifierKey}</Kbd>
+                  <Kbd>K</Kbd>
+                </KbdGroup>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+          </SidebarMenu>
+        </SidebarGroup>
+        <SidebarGroup className="flex-1">
+          <SidebarGroupLabel>Folders</SidebarGroupLabel>
+          <SidebarGroupAction
+            title="New folder"
+            onClick={() => setCreating(true)}
+          >
+            <FolderPlusIcon />
+            <span className="sr-only">New folder</span>
+          </SidebarGroupAction>
+          <SidebarGroupContent className="flex flex-1 flex-col">
+            <FolderTree />
+          </SidebarGroupContent>
+        </SidebarGroup>
+      </SidebarContent>
+
+      <SidebarFooter>
+        <UserMenu />
+      </SidebarFooter>
+      <SidebarRail />
+
+      <CreateFolderDialog
+        parentId={null}
+        open={creating}
+        onOpenChange={setCreating}
+      />
+    </Sidebar>
+  );
+}
+
+function UserMenu() {
+  const { user } = useWorkspace();
+  const router = useRouter();
+  const initials = user.name
+    .split(" ")
+    .map((part) => part[0])
+    .join("")
+    .slice(0, 2);
+
+  return (
+    <SidebarMenu>
+      <SidebarMenuItem>
+        <DropdownMenu>
+          <DropdownMenuTrigger render={<SidebarMenuButton size="lg" />}>
+            <Avatar size="sm">
+              <AvatarImage src={user.image} alt="" />
+              <AvatarFallback>{initials}</AvatarFallback>
+            </Avatar>
+            <div className="grid min-w-0 flex-1 leading-tight">
+              <span className="truncate font-medium">{user.name}</span>
+              <span className="truncate text-xs text-muted-foreground">
+                {user.email}
+              </span>
+            </div>
+            <ChevronsUpDownIcon className="text-muted-foreground" />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent side="top">
+            <DropdownMenuItem
+              onClick={async () => {
+                await authClient.signOut();
+                router.replace("/sign-in");
+                router.refresh();
+              }}
+            >
+              <LogOutIcon />
+              Sign out
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </SidebarMenuItem>
+    </SidebarMenu>
+  );
+}
