@@ -36,6 +36,7 @@ import {
   RemoveFormattingIcon,
   SlidersHorizontalIcon,
   SmilePlusIcon,
+  SpellCheckIcon,
   SquareCodeIcon,
   SquarePlayIcon,
   StrikethroughIcon,
@@ -255,8 +256,21 @@ function EditorSurface({
 }) {
   const [moreToolsOpen, setMoreToolsOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [spellCheck, setSpellCheck] = useState(true);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const titleRef = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    editor.setOptions({
+      editorProps: {
+        ...editor.options.editorProps,
+        attributes: {
+          ...editor.options.editorProps.attributes,
+          spellcheck: String(spellCheck),
+        },
+      },
+    });
+  }, [editor, spellCheck]);
 
   // Grow the title to fit its text so it never scrolls, including when the sheet resizes.
   useLayoutEffect(() => {
@@ -542,6 +556,13 @@ function EditorSurface({
 
           <div className="ml-auto flex shrink-0 items-center gap-0.5">
             <ToolButton
+              label="Spell check"
+              active={spellCheck}
+              onClick={() => setSpellCheck((enabled) => !enabled)}
+            >
+              <SpellCheckIcon />
+            </ToolButton>
+            <ToolButton
               label="Find and replace"
               active={searchOpen}
               onClick={() => (searchOpen ? closeSearch() : openSearch())}
@@ -773,11 +794,13 @@ function EditorSurface({
               }}
               placeholder="Untitled"
               aria-label="Note title"
+              spellCheck={spellCheck}
               rows={1}
               className="min-h-0 resize-none overflow-hidden rounded-none border-0 bg-transparent p-0 font-serif text-3xl leading-tight font-semibold tracking-tight shadow-none placeholder:text-muted-foreground/60 focus-visible:ring-0 md:text-4xl dark:bg-transparent"
             />
             <EditorContextMenu
               editor={editor}
+              spellCheck={spellCheck}
               onEditLink={() => {
                 if (rail !== "link") openRail("link");
               }}
@@ -790,7 +813,13 @@ function EditorSurface({
         </div>
       </div>
 
-      <footer className="flex shrink-0 items-center justify-end gap-4 border-t px-4 py-2 text-xs text-muted-foreground tabular-nums">
+      <footer className="flex shrink-0 flex-wrap items-center justify-end gap-x-4 gap-y-1 border-t px-4 py-2 text-xs text-muted-foreground tabular-nums">
+        {spellCheck && (
+          <span className="mr-auto">
+            Right-click for spelling suggestions · Alt+right-click for
+            formatting
+          </span>
+        )}
         <span>{pluralize(state.words, "word")}</span>
         <span>{pluralize(state.characters, "character")}</span>
         <span>{readTime} min read</span>

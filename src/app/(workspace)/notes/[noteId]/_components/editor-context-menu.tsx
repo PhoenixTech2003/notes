@@ -128,13 +128,14 @@ type EditorContextMenuProps = {
 };
 
 /**
- * The right-click menu for the note body. Shift+right-click, and a long press
- * on touch screens, keep the browser's own menu and its spelling suggestions.
+ * Spell check keeps the browser's spelling suggestions on right-click;
+ * Alt+right-click opens formatting. Shift+right-click and touch stay native.
  */
 export function EditorContextMenu({
   children,
+  spellCheck,
   ...props
-}: EditorContextMenuProps & { children: ReactNode }) {
+}: EditorContextMenuProps & { children: ReactNode; spellCheck: boolean }) {
   const { editor } = props;
 
   return (
@@ -147,7 +148,7 @@ export function EditorContextMenu({
           const touch =
             event.nativeEvent instanceof PointerEvent &&
             event.nativeEvent.pointerType === "touch";
-          if (event.shiftKey || touch) {
+          if (event.shiftKey || touch || (spellCheck && !event.altKey)) {
             event.preventBaseUIHandler();
             // The menu also blocks the browser's menu from a document listener.
             event.nativeEvent.stopImmediatePropagation();
@@ -414,7 +415,9 @@ function EditorMenuItems({
             >
               <mark.icon />
               {mark.label}
-              <ContextMenuShortcut>{shortcut(...mark.keys)}</ContextMenuShortcut>
+              <ContextMenuShortcut>
+                {shortcut(...mark.keys)}
+              </ContextMenuShortcut>
             </ContextMenuCheckboxItem>
           ))}
           <ContextMenuSeparator />
