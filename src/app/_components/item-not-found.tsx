@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { WorkspaceLink as Link } from "@/state/navigation";
 import { Button } from "@/components/ui/button";
 import {
   Empty,

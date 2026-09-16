@@ -1,6 +1,6 @@
 "use client";
 
-import { useRouter } from "next/navigation";
+import { useWorkspaceRouter as useRouter } from "@/state/navigation";
 import { useState, type ReactElement } from "react";
 import {
   FilePlusIcon,

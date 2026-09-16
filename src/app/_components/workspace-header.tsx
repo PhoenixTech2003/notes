@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { WorkspaceLink as Link } from "@/state/navigation";
 import { Fragment, type ReactNode } from "react";
 import {
   Breadcrumb,

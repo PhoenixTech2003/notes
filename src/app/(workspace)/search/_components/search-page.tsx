@@ -11,14 +11,17 @@ import { Spinner } from "@/components/ui/spinner";
 import { workspaceParsers } from "@/lib/search-params/workspace";
 import { WorkspaceHeader } from "../../../_components/workspace-header";
 import { FolderContents } from "../../../_components/folder-contents";
-import type { WorkspaceItem } from "../../../_components/workspace-provider";
-export function SearchPage({ items }: { items: WorkspaceItem[] }) {
+import { useWorkspace } from "../../../_components/workspace-provider";
+import { useValue } from "@legendapp/state/react";
+export function SearchPage() {
+  const { store } = useWorkspace();
   const [pending, startTransition] = useTransition();
   const [{ q }, setParams] = useQueryStates(workspaceParsers, {
-    shallow: false,
+    shallow: true,
     startTransition,
     limitUrlUpdates: debounce(300),
   });
+  const items = useValue(() => q.trim() ? store.items(q) : []);
   return (
     <>
       <WorkspaceHeader trail={[]} current="Search" />

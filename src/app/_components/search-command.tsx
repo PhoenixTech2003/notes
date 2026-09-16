@@ -1,5 +1,5 @@
 "use client";
-import { useRouter } from "next/navigation";
+import { useWorkspaceRouter as useRouter } from "@/state/navigation";
 import { createContext, use, useEffect, useState, type ReactNode } from "react";
 import {
   Command,
@@ -10,8 +10,8 @@ import {
   CommandGroup,
 } from "@/components/ui/command";
 import { FileTextIcon, FolderIcon } from "lucide-react";
-import { searchPalette } from "@/lib/palette-actions";
-import type { WorkspaceItem } from "./workspace-provider";
+import { useValue } from "@legendapp/state/react";
+import { useWorkspace, WorkspaceGate } from "./workspace-provider";
 import { serializeWorkspaceParams } from "@/lib/search-params/workspace";
 const OpenSearchContext = createContext<(() => void) | null>(null);
 export function useOpenSearch() {
@@ -44,7 +44,11 @@ export function SearchProvider({ children }: { children: ReactNode }) {
         title="Search"
         description="Search folders and note text."
       >
-        {open && <PaletteResults onClose={() => setOpen(false)} />}
+        {open && (
+          <WorkspaceGate fallback={null}>
+            <PaletteResults onClose={() => setOpen(false)} />
+          </WorkspaceGate>
+        )}
       </CommandDialog>
     </OpenSearchContext>
   );
@@ -52,36 +56,10 @@ export function SearchProvider({ children }: { children: ReactNode }) {
 
 function PaletteResults({ onClose }: { onClose: () => void }) {
   const [text, setText] = useState("");
-  const [result, setResult] = useState<{
-    query: string;
-    items: WorkspaceItem[];
-    error?: string;
-  } | null>(null);
+  const { store } = useWorkspace();
   const query = text.trim();
   const router = useRouter();
-  useEffect(() => {
-    let active = true;
-    const timer = setTimeout(() => {
-      void searchPalette(query).then(
-        (items) => {
-          if (active) setResult({ query, items });
-        },
-        () => {
-          if (active)
-            setResult({
-              query,
-              items: [],
-              error: "Search could not load. Try again.",
-            });
-        },
-      );
-    }, 200);
-    return () => {
-      active = false;
-      clearTimeout(timer);
-    };
-  }, [query]);
-  const current = result?.query === query ? result : null;
+  const results = useValue(() => store.items(query).slice(0, 30));
   function navigate(href: string) {
     onClose();
     router.push(href);
@@ -94,18 +72,8 @@ function PaletteResults({ onClose }: { onClose: () => void }) {
         maxLength={200}
         placeholder="Search folders and notes"
       />
-      <CommandList aria-busy={!current}>
-        {!current && (
-          <p role="status" className="p-4 text-sm text-muted-foreground">
-            Searching…
-          </p>
-        )}
-        {current?.error && (
-          <p role="alert" className="p-4 text-sm text-destructive">
-            {current.error}
-          </p>
-        )}
-        {current && !current.error && !current.items.length && (
+      <CommandList>
+        {!results.length && (
           <p className="p-4 text-sm text-muted-foreground">
             {query
               ? "No matching folders or notes."
@@ -113,8 +81,7 @@ function PaletteResults({ onClose }: { onClose: () => void }) {
           </p>
         )}
         {(["folder", "note"] as const).map((kind) => {
-          const items =
-            current?.items.filter((item) => item.kind === kind) ?? [];
+          const items = results.filter((item) => item.kind === kind);
           if (!items.length) return null;
           return (
             <CommandGroup

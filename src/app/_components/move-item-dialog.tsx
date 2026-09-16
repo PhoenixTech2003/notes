@@ -1,8 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
-import { useConvexAuth, usePaginatedQuery } from "convex/react";
+import { useValue } from "@legendapp/state/react";
 import { ArrowLeftIcon, ChevronRightIcon, FolderIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -14,8 +13,6 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Spinner } from "@/components/ui/spinner";
-import { api } from "../../../convex/_generated/api";
-import type { Id } from "../../../convex/_generated/dataModel";
 import {
   useWorkspace,
   type Folder,
@@ -31,22 +28,16 @@ export function MoveItemDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
-  const { moveFolder, moveNote } = useWorkspace();
-  const router = useRouter();
-  const { isAuthenticated } = useConvexAuth();
+  const { moveFolder, moveNote, store } = useWorkspace();
   const [path, setPath] = useState<Folder[]>([]);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const destination = path.at(-1);
-  const parentId = (destination?.id ?? null) as Id<"folders"> | null;
-  const { results, status, loadMore } = usePaginatedQuery(
-    api.global.queries.branch,
-    isAuthenticated ? { parentId } : "skip",
-    { initialNumItems: 30 },
-  );
-  const folders = results.filter(
-    (folder) => item.kind !== "folder" || folder.id !== item.folder.id,
-  );
+  const parentId = destination?.id ?? null;
+  const folders = useValue(() => Object.values(store.folders$.get()).filter(folder =>
+    !folder.deleted && folder.parentId === parentId &&
+    (item.kind !== "folder" || !store.getTrail(folder.id).some(f => f.id === item.folder.id))
+  ));
   const currentParent =
     item.kind === "folder" ? item.folder.parentId : item.note.folderId;
   const name =
@@ -62,7 +53,6 @@ export function MoveItemDialog({
       if (item.kind === "folder") await moveFolder(item.folder.id, parentId);
       else if (parentId) await moveNote(item.note.id, parentId);
       onOpenChange(false);
-      router.refresh();
     } catch (cause) {
       setError(
         cause instanceof Error
@@ -114,11 +104,6 @@ export function MoveItemDialog({
           className="max-h-64 min-h-24 overflow-y-auto rounded-lg border p-1"
           aria-label="Destination folders"
         >
-          {status === "LoadingFirstPage" && (
-            <div className="flex justify-center p-4">
-              <Spinner />
-            </div>
-          )}
           {folders.map((folder) => (
             <Button
               key={folder.id}
@@ -135,20 +120,10 @@ export function MoveItemDialog({
               <ChevronRightIcon className="ml-auto" />
             </Button>
           ))}
-          {status === "Exhausted" && !folders.length && (
+          {!folders.length && (
             <p className="p-3 text-sm text-muted-foreground">
               No folders to browse here.
             </p>
-          )}
-          {(status === "CanLoadMore" || status === "LoadingMore") && (
-            <Button
-              variant="ghost"
-              className="w-full"
-              disabled={pending || status === "LoadingMore"}
-              onClick={() => loadMore(30)}
-            >
-              {status === "LoadingMore" && <Spinner />} More folders
-            </Button>
           )}
         </div>
         <p className="text-xs text-muted-foreground">
@@ -172,7 +147,7 @@ export function MoveItemDialog({
             Cancel
           </Button>
           <Button
-            disabled={pending || !canMove || status === "LoadingFirstPage"}
+            disabled={pending || !canMove}
             onClick={() => void handleMove()}
           >
             {pending && <Spinner />} {pending ? "Moving…" : "Move here"}

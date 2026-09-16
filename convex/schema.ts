@@ -5,14 +5,12 @@ import { folderFields, noteFields } from "./validators";
 export default defineSchema({
   folders: defineTable(folderFields)
     .index("by_ownerId_and_parentId", ["ownerId", "parentId"])
-    .index("by_ownerId", ["ownerId"])
-    .searchIndex("search_name", {
-      searchField: "name",
-      filterFields: ["ownerId"],
-    }),
+    .index("by_ownerId_and_updatedAt", ["ownerId", "updatedAt"])
+    .index("by_ownerId_and_clientId", ["ownerId", "clientId"]),
   notes: defineTable(noteFields)
     .index("by_ownerId_and_folderId", ["ownerId", "folderId"])
-    .index("by_ownerId", ["ownerId"]),
+    .index("by_ownerId_and_updatedAt", ["ownerId", "updatedAt"])
+    .index("by_ownerId_and_clientId", ["ownerId", "clientId"]),
   noteContents: defineTable({
     noteId: v.id("notes"),
     ownerId: v.string(),

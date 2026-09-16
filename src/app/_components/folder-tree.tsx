@@ -1,6 +1,6 @@
 "use client";
-import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { WorkspaceLink as Link } from "@/state/navigation";
+import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
   DndContext,
@@ -17,7 +17,7 @@ import {
   type DragEndEvent,
   type UniqueIdentifier,
 } from "@dnd-kit/core";
-import { useConvexAuth, usePaginatedQuery } from "convex/react";
+import { useValue } from "@legendapp/state/react";
 import { ChevronRightIcon, FileTextIcon, FolderIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -34,11 +34,8 @@ import {
   useSidebar,
 } from "@/components/ui/sidebar";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Spinner } from "@/components/ui/spinner";
 import { toast } from "@/components/ui/toast";
 import { cn } from "@/lib/utils";
-import { api } from "../../../convex/_generated/api";
-import type { Id } from "../../../convex/_generated/dataModel";
 import { ItemActionsMenu } from "./item-actions-menu";
 import { delayedFadeIn } from "./loading-status";
 import {
@@ -87,7 +84,6 @@ function preventNextClick() {
 
 export function FolderTree() {
   const { moveFolder, moveNote } = useWorkspace();
-  const router = useRouter();
   const [dragged, setDragged] = useState<WorkspaceItem | null>(null);
   const sensors = useSensors(
     useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),
@@ -107,7 +103,6 @@ export function FolderTree() {
       if (item.kind === "folder")
         await moveFolder(item.folder.id, target.folderId);
       else if (target.folderId) await moveNote(item.note.id, target.folderId);
-      router.refresh();
     } catch (cause) {
       toast.add({
         type: "error",
@@ -169,78 +164,20 @@ function Branch({
   parentId,
   ancestors,
 }: {
-  parentId: Id<"folders"> | null;
+  parentId: string | null;
   /** Ids of every folder above this branch's children, including `parentId`. */
   ancestors: string[];
 }) {
-  const { isAuthenticated } = useConvexAuth();
-  const { results, status, loadMore } = usePaginatedQuery(
-    api.global.queries.branch,
-    isAuthenticated ? { parentId } : "skip",
-    { initialNumItems: 30 },
-  );
-  const notes = usePaginatedQuery(
-    api.global.queries.noteBranch,
-    isAuthenticated && parentId ? { folderId: parentId } : "skip",
-    { initialNumItems: 30 },
-  );
-  return (
-    <>
-      {results.map((folder) => (
-        <FolderNode key={folder.id} folder={folder} ancestors={ancestors} />
-      ))}
-      {status === "LoadingFirstPage" && (
-        <BranchSkeleton label="Loading folders" />
-      )}
-      {status === "Exhausted" && !results.length && !parentId && (
-        <li className="px-2 text-xs text-muted-foreground">No folders.</li>
-      )}
-      {(status === "CanLoadMore" || status === "LoadingMore") && (
-        <li>
-          <Button
-            variant="ghost"
-            size="sm"
-            disabled={status === "LoadingMore"}
-            onClick={() => loadMore(30)}
-          >
-            {status === "LoadingMore" && <Spinner data-icon="inline-start" />}
-            More folders
-          </Button>
-        </li>
-      )}
-      {parentId &&
-        notes.results.map((note) => <NoteNode key={note.id} note={note} />)}
-      {parentId &&
-        notes.status === "LoadingFirstPage" &&
-        status !== "LoadingFirstPage" && (
-          <BranchSkeleton label="Loading notes" />
-        )}
-      {parentId &&
-        (notes.status === "CanLoadMore" || notes.status === "LoadingMore") && (
-          <li>
-            <Button
-              variant="ghost"
-              size="sm"
-              disabled={notes.status === "LoadingMore"}
-              onClick={() => notes.loadMore(30)}
-            >
-              {notes.status === "LoadingMore" && (
-                <Spinner data-icon="inline-start" />
-              )}
-              More notes
-            </Button>
-          </li>
-        )}
-      {parentId &&
-        status === "Exhausted" &&
-        notes.status === "Exhausted" &&
-        !results.length &&
-        !notes.results.length && (
-          <li className="px-2 text-xs text-muted-foreground">Empty folder.</li>
-        )}
-    </>
-  );
+  const { store } = useWorkspace();
+  const folders = useValue(() => Object.values(store.folders$.get()).filter(f => !f.deleted && f.parentId === parentId));
+  const notes = useValue(() => Object.values(store.notes$.get()).filter(n => !n.deleted && n.folderId === parentId));
+  return <>
+    {folders.map(folder => <FolderNode key={folder.id} folder={folder} ancestors={ancestors} />)}
+    {notes.map(note => <NoteNode key={note.id} note={note} />)}
+    {!folders.length && !notes.length && <li className="px-2 text-xs text-muted-foreground">{parentId ? "Empty folder." : "No folders."}</li>}
+  </>;
 }
+
 function NoteNode({ note }: { note: Note }) {
   const pathname = usePathname();
   const { setOpenMobile } = useSidebar();
@@ -360,7 +297,7 @@ function FolderNode({
         {open && (
           <SidebarMenuSub className="mr-0 pr-0">
             <Branch
-              parentId={folder.id as Id<"folders">}
+              parentId={folder.id}
               ancestors={[...ancestors, folder.id]}
             />
           </SidebarMenuSub>

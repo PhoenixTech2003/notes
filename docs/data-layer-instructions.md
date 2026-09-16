@@ -25,6 +25,13 @@ convex/
     mutations.ts
 ```
 
+## Local-first workspace data
+
+- Folders and notes are local-first. The browser reads and writes Legend State replicas in `src/state/`, which persist to IndexedDB and sync through `convex/global/`: `syncHead`, `syncFolders`, `syncNotes`, `syncFolderWrite` and `syncNoteWrite`. Do not add page queries that read folders or notes; derive views from the replicas instead.
+- Sync writes are idempotent full-record upserts keyed by client UUIDs. Every change to a folder or note row must bump `updatedAt`, because replicas pull rows changed since their last sync.
+- Delete by tombstoning (`deleting` on folders, `deleted` on notes), never by removing the row; otherwise other devices miss the deletion and delayed writes can resurrect it.
+- Keep online-only features (auth, image uploads) as regular Convex functions.
+
 ## Before implementing or reviewing backend changes
 
 - Read `convex/_generated/ai/guidelines.md` before working on Convex code, as required by `AGENTS.md`.

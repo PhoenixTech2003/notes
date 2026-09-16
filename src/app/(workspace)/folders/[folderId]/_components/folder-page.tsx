@@ -1,6 +1,6 @@
 "use client";
 
-import { useRouter } from "next/navigation";
+import { useWorkspaceRouter as useRouter } from "@/state/navigation";
 import { useState, useTransition } from "react";
 import { FilePlusIcon, FolderOpenIcon, FolderPlusIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -13,10 +13,7 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty";
 import { Spinner } from "@/components/ui/spinner";
-import { useQueryStates } from "nuqs";
-import { workspaceParsers } from "@/lib/search-params/workspace";
-import type { FunctionReturnType } from "convex/server";
-import type { api } from "../../../../../../convex/_generated/api";
+import { useValue } from "@legendapp/state/react";
 import { pluralize } from "@/lib/utils";
 import { CreateFolderDialog } from "../../../../_components/create-folder-dialog";
 import { FolderContents } from "../../../../_components/folder-contents";
@@ -28,22 +25,15 @@ import {
   useWorkspace,
 } from "../../../../_components/workspace-provider";
 
-type PageRequest = "first" | "folders" | "notes";
-
-export function FolderPage({
-  data,
-}: {
-  data: FunctionReturnType<typeof api.global.queries.contents>;
-}) {
-  const { createNote } = useWorkspace();
+export function FolderPage({ folderId }: { folderId: string }) {
+  const { createNote, store } = useWorkspace();
+  const data = useValue(() => ({
+    trail: store.getTrail(folderId),
+    folders: Object.values(store.folders$.get()).filter(f => !f.deleted && f.parentId === folderId),
+    notes: Object.values(store.notes$.get()).filter(n => !n.deleted && n.folderId === folderId),
+  }));
   const router = useRouter();
   const [navigating, startNavigating] = useTransition();
-  const [paging, startPaging] = useTransition();
-  const [pageRequest, setPageRequest] = useState<PageRequest | null>(null);
-  const [, setParams] = useQueryStates(workspaceParsers, {
-    shallow: false,
-    startTransition: startPaging,
-  });
   const [creating, setCreating] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -53,16 +43,6 @@ export function FolderPage({
   const childNotes = data.notes;
   const isEmpty = childFolders.length === 0 && childNotes.length === 0;
   const creatingNote = pending || navigating;
-
-  const changePage = (
-    request: PageRequest,
-    params: Parameters<typeof setParams>[0],
-  ) => {
-    setPageRequest(request);
-    void setParams(params);
-  };
-  const pageSpinner = (request: PageRequest) =>
-    paging && pageRequest === request && <Spinner data-icon="inline-start" />;
 
   const actions = (
     <div className="flex gap-2">
@@ -117,7 +97,7 @@ export function FolderPage({
               <p className="mt-1 text-sm text-muted-foreground">
                 {isEmpty
                   ? "Empty"
-                  : `${pluralize(childFolders.length, "folder")}, ${pluralize(childNotes.length, "note")} on this page`}
+                  : `${pluralize(childFolders.length, "folder")}, ${pluralize(childNotes.length, "note")}`}
               </p>
             </div>
             {!isEmpty && actions}
@@ -128,10 +108,7 @@ export function FolderPage({
               {error}
             </p>
           )}
-          <div
-            aria-busy={paging}
-            className={`transition-opacity ${paging ? "opacity-60" : ""}`}
-          >
+          <div>
             {isEmpty ? (
               <Empty className="border py-16">
                 <EmptyHeader>
@@ -150,42 +127,6 @@ export function FolderPage({
                 items={toWorkspaceItems(childFolders, childNotes)}
                 context="folder"
               />
-            )}
-          </div>
-          <div className="flex gap-2">
-            <Button
-              variant="outline"
-              disabled={paging}
-              onClick={() =>
-                changePage("first", { foldersCursor: null, notesCursor: null })
-              }
-            >
-              {pageSpinner("first")}
-              First page
-            </Button>
-            {data.foldersCursor && (
-              <Button
-                variant="outline"
-                disabled={paging}
-                onClick={() =>
-                  changePage("folders", { foldersCursor: data.foldersCursor })
-                }
-              >
-                {pageSpinner("folders")}
-                More folders
-              </Button>
-            )}
-            {data.notesCursor && (
-              <Button
-                variant="outline"
-                disabled={paging}
-                onClick={() =>
-                  changePage("notes", { notesCursor: data.notesCursor })
-                }
-              >
-                {pageSpinner("notes")}
-                More notes
-              </Button>
             )}
           </div>
         </div>

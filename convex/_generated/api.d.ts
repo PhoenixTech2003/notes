@@ -11,13 +11,12 @@
 import type * as auth from "../auth.js";
 import type * as global_mutations from "../global/mutations.js";
 import type * as global_queries from "../global/queries.js";
-import type * as home_queries from "../home/queries.js";
+import type * as global_sync_model from "../global/sync_model.js";
 import type * as http from "../http.js";
 import type * as model from "../model.js";
 import type * as note_actions from "../note/actions.js";
 import type * as note_mutations from "../note/mutations.js";
 import type * as note_queries from "../note/queries.js";
-import type * as search_queries from "../search/queries.js";
 import type * as validators from "../validators.js";
 
 import type {
@@ -30,13 +29,12 @@ declare const fullApi: ApiFromModules<{
   auth: typeof auth;
   "global/mutations": typeof global_mutations;
   "global/queries": typeof global_queries;
-  "home/queries": typeof home_queries;
+  "global/sync_model": typeof global_sync_model;
   http: typeof http;
   model: typeof model;
   "note/actions": typeof note_actions;
   "note/mutations": typeof note_mutations;
   "note/queries": typeof note_queries;
-  "search/queries": typeof search_queries;
   validators: typeof validators;
 }>;
 
