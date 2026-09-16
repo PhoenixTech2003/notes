@@ -1,6 +1,6 @@
 "use client";
 
-import { useRouter } from "next/navigation";
+import { useWorkspaceRouter as useRouter } from "@/state/navigation";
 import { NameDialog } from "./name-dialog";
 import { useWorkspace } from "./workspace-provider";
 

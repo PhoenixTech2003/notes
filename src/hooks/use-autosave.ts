@@ -1,36 +1,12 @@
 "use client";
-
-import { useSyncExternalStore } from "react";
-
-const storageKey = "notes-autosave";
-const changeEvent = "notes-autosave-change";
-let enabledInMemory = true;
-
-export function isAutosaveEnabled() {
-  try {
-    return localStorage.getItem(storageKey) !== "off";
-  } catch {
-    return enabledInMemory;
-  }
-}
-
-function subscribe(onChange: () => void) {
-  window.addEventListener(changeEvent, onChange);
-  window.addEventListener("storage", onChange);
-  return () => {
-    window.removeEventListener(changeEvent, onChange);
-    window.removeEventListener("storage", onChange);
-  };
-}
-
-export function setAutosaveEnabled(enabled: boolean) {
-  enabledInMemory = enabled;
-  try {
-    localStorage.setItem(storageKey, enabled ? "on" : "off");
-  } catch {}
-  window.dispatchEvent(new Event(changeEvent));
-}
-
-export function useAutosave() {
-  return useSyncExternalStore(subscribe, isAutosaveEnabled, () => true);
-}
+import { observable } from "@legendapp/state";
+import { useValue } from "@legendapp/state/react";
+import { synced } from "@legendapp/state/sync";
+import { ObservablePersistLocalStorage } from "@legendapp/state/persist-plugins/local-storage";
+const settings$ = observable(synced({
+  initial: { autosave: true },
+  persist: { name: "notes-settings", plugin: ObservablePersistLocalStorage },
+}));
+export const isAutosaveEnabled = () => settings$.autosave.get();
+export const setAutosaveEnabled = (enabled: boolean) => settings$.autosave.set(enabled);
+export const useAutosave = () => useValue(settings$.autosave);

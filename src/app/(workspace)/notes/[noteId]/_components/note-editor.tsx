@@ -96,7 +96,8 @@ type Rail = "colour" | "link" | "image" | "video" | "emoji" | null;
 type Notice = { text: string; pending?: boolean } | null;
 
 type NoteEditorProps = {
-  noteId: string;
+  /** Convex ID of the note; empty until the note has synced. */
+  remoteNoteId: string;
   title: string;
   content: string;
   onTitleChange: (title: string) => void;
@@ -104,7 +105,7 @@ type NoteEditorProps = {
 };
 
 export function NoteEditor({
-  noteId,
+  remoteNoteId,
   title,
   content,
   onTitleChange,
@@ -114,8 +115,11 @@ export function NoteEditor({
   const storeImage = async (file: File) => {
     if (file.size > 5 * 1024 * 1024)
       throw new Error("Choose a picture smaller than 5 MB");
+    // Images live in Convex storage, so they need a synced note and a connection.
+    if (!remoteNoteId || !navigator.onLine)
+      throw new Error("Pictures can be added once this note has synced");
     const attachmentId = await uploadImage({
-      noteId: noteId as Id<"notes">,
+      noteId: remoteNoteId as Id<"notes">,
       bytes: await file.arrayBuffer(),
       contentType: file.type,
     });

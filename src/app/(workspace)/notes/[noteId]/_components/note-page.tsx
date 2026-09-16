@@ -1,207 +1,65 @@
 "use client";
-import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, useCallback } from "react";
-import type { FunctionReturnType } from "convex/server";
-import type { api } from "../../../../../../convex/_generated/api";
+import { useEffect } from "react";
+import { useValue } from "@legendapp/state/react";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
-import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
-import {
-  isAutosaveEnabled,
-  setAutosaveEnabled,
-  useAutosave,
-} from "@/hooks/use-autosave";
-import { updateNote } from "@/lib/workspace-actions";
+import { isAutosaveEnabled, setAutosaveEnabled, useAutosave } from "@/hooks/use-autosave";
+import { useWorkspace } from "../../../../_components/workspace-provider";
 import { WorkspaceHeader } from "../../../../_components/workspace-header";
+import { ItemNotFound } from "../../../../_components/item-not-found";
 import { NoteEditor } from "./note-editor";
 
-type Data = NonNullable<FunctionReturnType<typeof api.note.queries.get>>;
-export function NotePage({ data }: { data: Data }) {
-  const router = useRouter();
+export function NotePage({ noteId }: { noteId: string }) {
+  const { store, updateNote, keepLocalNote } = useWorkspace();
   const autosave = useAutosave();
-  const inFlight = useRef<Promise<void> | null>(null);
-  const [title, setTitle] = useState(data.note.title);
-  const [editorContent, setEditorContent] = useState(data.content);
-  const [status, setStatus] = useState("Saved");
-  const [error, setError] = useState<string | null>(null);
-  const draft = useRef({
-    title: data.note.title,
-    content: data.content,
-    revision: data.note.revision,
-    dirty: false,
-    saving: false,
-    failed: false,
-  });
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const save = useCallback(
-    (automatic = false): Promise<void> => {
-      if (inFlight.current) return inFlight.current;
-      const run = async () => {
-        const state = draft.current;
-        while (
-          state.dirty &&
-          !state.failed &&
-          !timer.current &&
-          (!automatic || isAutosaveEnabled())
-        ) {
-          const snapshot = { title: state.title, content: state.content };
-          state.saving = true;
-          state.dirty = false;
-          setStatus("Saving…");
-          setError(null);
-          try {
-            state.revision = await updateNote(data.note.id, {
-              ...snapshot,
-              expectedRevision: state.revision,
-            });
-            setStatus(state.dirty ? "Unsaved changes" : "Saved");
-          } catch (cause) {
-            state.dirty = true;
-            state.failed = true;
-            setStatus("Not saved");
-            setError(
-              cause instanceof Error
-                ? cause.message
-                : "Unable to save. Your edits are still here; retry when connected.",
-            );
-          } finally {
-            state.saving = false;
-          }
-        }
-      };
-      const pending = run().finally(() => {
-        inFlight.current = null;
-      });
-      inFlight.current = pending;
-      return pending;
-    },
-    [data.note.id],
-  );
+  const note = useValue(store.notes$[noteId]);
+  const draft = useValue(store.drafts$[noteId]);
+  const trail = useValue(() => note ? store.getTrail(note.folderId) : []);
+  const error = useValue(store.errors$[noteId]);
+  const conflicted = useValue(() => store.conflicts$[noteId].get() !== undefined);
+  const pending = useValue(() => store.inFlight$.get() > 0);
+  const online = useValue(store.online$);
+  const loaded = useValue(store.noteSync$.isLoaded);
+  const title = draft?.title ?? note?.title ?? "";
+  const content = draft?.content ?? note?.content ?? "";
   useEffect(() => {
-    if (timer.current) clearTimeout(timer.current);
-    timer.current = null;
-    if (autosave && draft.current.dirty) void save(true);
-  }, [autosave, save]);
-  useEffect(() => {
-    const beforeUnload = (event: BeforeUnloadEvent) => {
-      if (draft.current.dirty || draft.current.saving) event.preventDefault();
-    };
-    const navigate = (event: MouseEvent) => {
-      const anchor =
-        event.target instanceof Element
-          ? event.target.closest("a[href]")
-          : null;
-      if (
-        !(anchor instanceof HTMLAnchorElement) ||
-        anchor.target === "_blank" ||
-        event.ctrlKey ||
-        event.metaKey ||
-        event.shiftKey ||
-        !(draft.current.dirty || draft.current.saving)
-      )
-        return;
-      event.preventDefault();
-      event.stopPropagation();
-      if (!isAutosaveEnabled()) {
-        if (window.confirm("You have unsaved changes. Leave without saving?")) {
-          if (anchor.origin === window.location.origin)
-            router.push(anchor.pathname + anchor.search + anchor.hash);
-          else window.location.assign(anchor.href);
-        }
+    if (autosave && draft) {
+      // A manual draft is based on the revision at which editing started.
+      if (note && draft.revision !== note.revision) {
+        store.errors$[noteId].set("This note changed while your draft was open. Your draft is kept on this device.");
         return;
       }
-      if (timer.current) clearTimeout(timer.current);
-      timer.current = null;
-      void save(true).then(() => {
-        if (draft.current.dirty || draft.current.saving) return;
-        if (anchor.origin === window.location.origin)
-          router.push(anchor.pathname + anchor.search + anchor.hash);
-        else window.location.assign(anchor.href);
-      });
-    };
-    document.addEventListener("click", navigate, true);
-    window.addEventListener("beforeunload", beforeUnload);
-    return () => {
-      if (timer.current) clearTimeout(timer.current);
-      timer.current = null;
-      window.removeEventListener("beforeunload", beforeUnload);
-      document.removeEventListener("click", navigate, true);
-      void save(true);
-    };
-  }, [save, router]);
-  useEffect(() => {
-    const state = draft.current;
-    // Returning to a preserved route can deliver newer server data. Local save
-    // acknowledgements and dirty drafts must never reset the editor's selection.
-    if (state.dirty || state.saving || data.note.revision <= state.revision)
-      return;
-    Object.assign(state, {
-      title: data.note.title,
-      content: data.content,
-      revision: data.note.revision,
-    });
-    setTitle(data.note.title);
-    setEditorContent(data.content);
-  }, [data.note.revision, data.note.title, data.content]);
+      void updateNote(noteId, { title: draft.title, content: draft.content }).then(() => store.drafts$[noteId].delete(), cause => store.errors$[noteId].set(String(cause)));
+    }
+  }, [autosave, draft, note, noteId, store, updateNote]);
+  if (!note || note.deleted || !trail.length) return loaded ? <ItemNotFound kind="note" /> : <p className="p-6" role="status">{online ? "Downloading note…" : "This note is not available on this device yet."}</p>;
   function changed(changes: { title?: string; content?: string }) {
-    Object.assign(draft.current, changes, { dirty: true });
-    if (changes.title !== undefined) setTitle(changes.title);
-    setStatus("Unsaved changes");
-    if (timer.current) clearTimeout(timer.current);
-    timer.current = null;
-    if (!isAutosaveEnabled()) return;
-    timer.current = setTimeout(() => {
-      timer.current = null;
-      if (!draft.current.failed) void save(true);
-    }, 800);
+    if (isAutosaveEnabled()) {
+      void updateNote(noteId, changes).catch(cause => store.errors$[noteId].set(String(cause)));
+    } else {
+      store.drafts$[noteId].set({ id: noteId, title, content, revision: draft?.revision ?? note.revision, ...changes });
+    }
   }
-  return (
-    <>
-      <WorkspaceHeader trail={data.trail} current={title || "Untitled"}>
-        <Label className="mr-3 gap-2 text-xs" htmlFor="note-autosave">
-          Autosave
-          <Switch
-            id="note-autosave"
-            size="sm"
-            checked={autosave}
-            onCheckedChange={setAutosaveEnabled}
-          />
-        </Label>
-        <span
-          role="status"
-          className="flex items-center gap-1.5 text-xs text-muted-foreground"
-        >
-          {status === "Saving…" && (
-            <Spinner aria-hidden="true" className="size-3" />
-          )}
-          {status}
-        </span>
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={() => {
-            draft.current.failed = false;
-            if (timer.current) clearTimeout(timer.current);
-            timer.current = null;
-            void save();
-          }}
-        >
-          Save
-        </Button>
-      </WorkspaceHeader>
-      {error && (
-        <p role="alert" className="px-6 py-2 text-sm text-destructive">
-          {error}
-        </p>
-      )}
-      <NoteEditor
-        noteId={data.note.id}
-        title={title}
-        content={editorContent}
-        onTitleChange={(title) => changed({ title })}
-        onContentChange={(content) => changed({ content })}
-      />
-    </>
-  );
+  async function save() {
+    if (!draft) { store.retry(); return; }
+    if (draft.revision !== note.revision) {
+      store.errors$[noteId].set("This note changed while your draft was open. Copy your draft before resolving the conflict.");
+      return;
+    }
+    await updateNote(noteId, { title: draft.title, content: draft.content });
+    store.drafts$[noteId].delete();
+  }
+  return <>
+    <WorkspaceHeader trail={trail} current={title || "Untitled"}>
+      <Label className="mr-3 gap-2 text-xs" htmlFor="note-autosave">Autosave<Switch id="note-autosave" size="sm" checked={autosave} onCheckedChange={setAutosaveEnabled} /></Label>
+      <span role="status" className="text-xs text-muted-foreground">{error ? "Sync needs attention" : draft ? "Draft saved on this device" : !online ? "Saved on this device" : pending ? "Saved locally · syncing…" : "Synced"}</span>
+      <Button variant="ghost" size="sm" onClick={() => void save().catch(cause => store.errors$[noteId].set(String(cause)))}>Save</Button>
+    </WorkspaceHeader>
+    {error && <div role="alert" className="flex items-center gap-3 px-6 py-2 text-sm text-destructive">
+      <p>{error}</p>
+      {conflicted && <Button variant="outline" size="sm" onClick={() => keepLocalNote(noteId)}>Keep my version</Button>}
+    </div>}
+    <NoteEditor remoteNoteId={note.remoteId} title={title} content={content} onTitleChange={title => changed({ title })} onContentChange={content => changed({ content })} />
+  </>;
 }

@@ -2,7 +2,7 @@
 
 import { authClient } from "@/lib/auth-client";
 import { AppIcon } from "@/app/_components/app-icon";
-import Link from "next/link";
+import { WorkspaceLink as Link } from "@/state/navigation";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import {
@@ -39,7 +39,8 @@ import { useModifierKey } from "@/hooks/use-modifier-key";
 import { CreateFolderDialog } from "./create-folder-dialog";
 import { FolderTree } from "./folder-tree";
 import { useOpenSearch } from "./search-command";
-import { useWorkspace } from "./workspace-provider";
+import { clearLocalSession } from "@/state/session";
+import { useWorkspace, WorkspaceSyncStatus } from "./workspace-provider";
 
 export function AppSidebar() {
   const [creating, setCreating] = useState(false);
@@ -96,6 +97,7 @@ export function AppSidebar() {
       </SidebarContent>
 
       <SidebarFooter>
+        <WorkspaceSyncStatus />
         <UserMenu />
       </SidebarFooter>
       <SidebarRail />
@@ -139,6 +141,7 @@ function UserMenu() {
             <DropdownMenuItem
               onClick={async () => {
                 await authClient.signOut();
+                await clearLocalSession();
                 router.replace("/sign-in");
                 router.refresh();
               }}

@@ -14,9 +14,12 @@ import {
 import { CreateFolderDialog } from "../../_components/create-folder-dialog";
 import { FolderContents } from "../../_components/folder-contents";
 import { WorkspaceHeader } from "../../_components/workspace-header";
-import { type WorkspaceItem } from "../../_components/workspace-provider";
+import { useWorkspace } from "../../_components/workspace-provider";
+import { useValue } from "@legendapp/state/react";
 
-export function HomePage({ recent }: { recent: WorkspaceItem[] }) {
+export function HomePage() {
+  const { store } = useWorkspace();
+  const recent = useValue(() => store.items().slice(0, 30));
   const [creating, setCreating] = useState(false);
 
   const newFolderButton = (

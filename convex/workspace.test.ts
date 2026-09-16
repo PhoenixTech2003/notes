@@ -1,10 +1,16 @@
 /// <reference types="vite/client" />
 import { convexTest } from "convex-test";
 import betterAuth from "@convex-dev/better-auth/test";
+import type { Infer } from "convex/values";
 import { describe, expect, test, vi } from "vitest";
 import { api, components } from "./_generated/api";
+import type { Id } from "./_generated/dataModel";
+import type { syncFolder, syncNote } from "./global/sync_model";
 import schema from "./schema";
 const modules = import.meta.glob("./**/*.ts");
+type Folder = Infer<typeof syncFolder>;
+type Note = Infer<typeof syncNote>;
+
 async function setup() {
   const t = convexTest(schema, modules);
   betterAuth.register(t);
@@ -34,7 +40,51 @@ async function setup() {
         },
       },
     });
-    return t.withIdentity({ subject: record._id, sessionId: session._id });
+    const client = t.withIdentity({
+      subject: record._id,
+      sessionId: session._id,
+    });
+    // Mirrors the local replica: every write sends the full record with a new write ID.
+    return Object.assign(client, {
+      folder: (changes: Partial<Folder> = {}) =>
+        client.mutation(api.global.mutations.syncFolderWrite, {
+          record: {
+            id: crypto.randomUUID(),
+            remoteId: "",
+            name: "Folder",
+            parentId: null,
+            createdAt: 0,
+            updatedAt: 0,
+            deleted: false,
+            ...changes,
+            writeId: crypto.randomUUID(),
+          },
+        }),
+      note: (changes: Partial<Note> & Pick<Note, "folderId">) =>
+        client.mutation(api.global.mutations.syncNoteWrite, {
+          record: {
+            id: crypto.randomUUID(),
+            remoteId: "",
+            title: "",
+            excerpt: "",
+            content: "",
+            revision: 0,
+            createdAt: 0,
+            updatedAt: 0,
+            deleted: false,
+            ...changes,
+            writeId: crypto.randomUUID(),
+          },
+        }),
+      async changes(since = 0) {
+        const page = { paginationOpts: { numItems: 100, cursor: null }, since };
+        return {
+          folders: (await client.query(api.global.queries.syncFolders, page))
+            .page,
+          notes: (await client.query(api.global.queries.syncNotes, page)).page,
+        };
+      },
+    });
   }
   return {
     t,
@@ -42,344 +92,203 @@ async function setup() {
     bob: await user("bob@test.invalid"),
   };
 }
-describe("workspace", () => {
-  test("moves notes without changing their contents or edit revision, and moves whole folder trees", async () => {
+
+describe("workspace sync", () => {
+  test("creates records under client IDs and replays writes idempotently", async () => {
     const { alice } = await setup();
-    const root = await alice.mutation(api.global.mutations.createFolder, {
-      name: "Root",
-      parentId: null,
+    const root = await alice.folder({ name: "Root" });
+    expect(root.remoteId).not.toBe("");
+    const note = await alice.note({
+      folderId: root.id,
+      title: "Hello",
+      content: "<p>World</p>",
     });
-    const destination = await alice.mutation(
-      api.global.mutations.createFolder,
-      { name: "Destination", parentId: null },
-    );
-    const child = await alice.mutation(api.global.mutations.createFolder, {
-      name: "Child",
-      parentId: root,
+    expect(note).toMatchObject({
+      folderId: root.id,
+      revision: 1,
+      excerpt: "World",
     });
-    const id = await alice.mutation(api.global.mutations.createNote, {
-      folderId: child,
-    });
-    await alice.mutation(api.global.mutations.updateNote, {
-      id,
+    const replay = { ...note, title: "Ignored" };
+    expect(
+      await alice.mutation(api.global.mutations.syncNoteWrite, {
+        record: replay,
+      }),
+    ).toMatchObject({ title: "Hello", revision: 1 });
+    const { folders, notes } = await alice.changes();
+    expect(folders.map((f) => f.id)).toEqual([root.id]);
+    expect(notes).toEqual([note]);
+  });
+
+  test("moves notes without changing their revision, and moves folder trees", async () => {
+    const { alice } = await setup();
+    const root = await alice.folder({ name: "Root" });
+    const destination = await alice.folder({ name: "Destination" });
+    const child = await alice.folder({ name: "Child", parentId: root.id });
+    const note = await alice.note({
+      folderId: child.id,
       title: "Keep me",
       content: "<p>Original</p>",
     });
-    await alice.mutation(api.global.mutations.moveFolder, {
-      id: root,
-      parentId: destination,
-    });
-    expect(
-      (await alice.query(api.note.queries.get, { id }))?.trail.map((f) => f.id),
-    ).toEqual([destination, root, child]);
-    await alice.mutation(api.global.mutations.moveNote, {
-      id,
-      folderId: destination,
-    });
-    expect(await alice.query(api.note.queries.get, { id })).toMatchObject({
-      note: { folderId: destination, title: "Keep me", revision: 1 },
+    const moved = await alice.folder({ ...root, parentId: destination.id });
+    expect(moved.parentId).toBe(destination.id);
+    const movedNote = await alice.note({ ...note, folderId: destination.id });
+    expect(movedNote).toMatchObject({
+      folderId: destination.id,
+      title: "Keep me",
       content: "<p>Original</p>",
-    });
-    const contents = (folderId: typeof root) =>
-      alice.query(api.global.queries.contents, {
-        folderId,
-        foldersCursor: null,
-        notesCursor: null,
-      });
-    expect((await contents(child)).notes).toEqual([]);
-    expect((await contents(destination)).notes.map((n) => n.id)).toEqual([id]);
-    await alice.mutation(api.global.mutations.updateNote, {
-      id,
-      content: "<p>Still editable</p>",
-      expectedRevision: 1,
-    });
-    await alice.mutation(api.global.mutations.moveFolder, {
-      id: root,
-      parentId: null,
-    });
-    expect((await contents(root)).trail.map((f) => f.id)).toEqual([root]);
-    expect((await contents(root)).folders.map((f) => f.id)).toEqual([child]);
-  });
-  test("rejects moves across owners, into cycles, and into deleted trees", async () => {
-    const { t, alice, bob } = await setup();
-    const root = await alice.mutation(api.global.mutations.createFolder, {
-      name: "Root",
-      parentId: null,
-    });
-    const child = await alice.mutation(api.global.mutations.createFolder, {
-      name: "Child",
-      parentId: root,
-    });
-    const foreign = await bob.mutation(api.global.mutations.createFolder, {
-      name: "Private",
-      parentId: null,
-    });
-    const id = await alice.mutation(api.global.mutations.createNote, {
-      folderId: root,
-    });
-    for (const parentId of [root, child]) {
-      await expect(
-        alice.mutation(api.global.mutations.moveFolder, { id: root, parentId }),
-      ).rejects.toThrow("descendants");
-    }
-    await expect(
-      t.mutation(api.global.mutations.moveFolder, { id: root, parentId: null }),
-    ).rejects.toThrow();
-    await expect(
-      t.mutation(api.global.mutations.moveNote, { id, folderId: child }),
-    ).rejects.toThrow();
-    await expect(
-      bob.mutation(api.global.mutations.moveFolder, {
-        id: root,
-        parentId: foreign,
-      }),
-    ).rejects.toThrow();
-    await expect(
-      bob.mutation(api.global.mutations.moveNote, { id, folderId: foreign }),
-    ).rejects.toThrow();
-    await expect(
-      alice.mutation(api.global.mutations.moveFolder, {
-        id: root,
-        parentId: foreign,
-      }),
-    ).rejects.toThrow();
-    await expect(
-      alice.mutation(api.global.mutations.moveNote, { id, folderId: foreign }),
-    ).rejects.toThrow();
-    await t.run((ctx) => ctx.db.patch("folders", child, { deleting: true }));
-    await expect(
-      alice.mutation(api.global.mutations.moveNote, { id, folderId: child }),
-    ).rejects.toThrow();
-    await expect(
-      alice.mutation(api.global.mutations.moveFolder, {
-        id: root,
-        parentId: child,
-      }),
-    ).rejects.toThrow();
-    await expect(
-      alice.mutation(api.global.mutations.moveFolder, {
-        id: child,
-        parentId: null,
-      }),
-    ).rejects.toThrow();
-    await t.run((ctx) => ctx.db.patch("folders", root, { deleting: true }));
-    await expect(
-      alice.mutation(api.global.mutations.moveNote, { id, folderId: foreign }),
-    ).rejects.toThrow();
-  });
-  test("enforces nesting limits for the entire moved subtree", async () => {
-    const { alice } = await setup();
-    let parentId = await alice.mutation(api.global.mutations.createFolder, {
-      name: "Level 1",
-      parentId: null,
-    });
-    for (let level = 2; level <= 30; level++) {
-      parentId = await alice.mutation(api.global.mutations.createFolder, {
-        name: `Level ${level}`,
-        parentId,
-      });
-    }
-    const root = await alice.mutation(api.global.mutations.createFolder, {
-      name: "Moved",
-      parentId: null,
-    });
-    const child = await alice.mutation(api.global.mutations.createFolder, {
-      name: "Child",
-      parentId: root,
-    });
-    const leaf = await alice.mutation(api.global.mutations.createFolder, {
-      name: "Leaf",
-      parentId: child,
-    });
-    await expect(
-      alice.mutation(api.global.mutations.moveFolder, { id: root, parentId }),
-    ).rejects.toThrow("32 levels");
-    await alice.mutation(api.global.mutations.moveFolder, {
-      id: child,
-      parentId,
-    });
-    const listing = await alice.query(api.global.queries.contents, {
-      folderId: leaf,
-      foldersCursor: null,
-      notesCursor: null,
-    });
-    expect(listing.trail).toHaveLength(32);
-    await expect(
-      alice.mutation(api.global.mutations.moveFolder, {
-        id: root,
-        parentId: leaf,
-      }),
-    ).rejects.toThrow("32 levels");
-  });
-
-  test("persists note edits, searches text, and excludes bodies from list results", async () => {
-    const { alice } = await setup();
-    const folderId = await alice.mutation(api.global.mutations.createFolder, {
-      name: "Projects",
-      parentId: null,
-    });
-    const id = await alice.mutation(api.global.mutations.createNote, {
-      folderId,
-    });
-    await alice.mutation(api.global.mutations.updateNote, {
-      id,
-      title: "Launch",
-      content: "<p>Chambo planning</p>",
-      expectedRevision: 0,
-    });
-    expect((await alice.query(api.note.queries.get, { id }))?.content).toBe(
-      "<p>Chambo planning</p>",
-    );
-    const listing = await alice.query(api.global.queries.contents, {
-      folderId,
-      foldersCursor: null,
-      notesCursor: null,
-    });
-    expect(listing.notes[0]).toMatchObject({
-      title: "Launch",
-      excerpt: "Chambo planning",
       revision: 1,
     });
-    expect(listing.notes[0]).not.toHaveProperty("content");
     expect(
-      await alice.query(api.search.queries.search, { text: "Chambo" }),
-    ).toHaveLength(1);
-    await expect(
-      alice.mutation(api.global.mutations.updateNote, {
-        id,
-        content: "stale",
-        expectedRevision: 0,
-      }),
-    ).rejects.toThrow("changed elsewhere");
+      await alice.note({ ...movedNote, content: "<p>Still editable</p>" }),
+    ).toMatchObject({ revision: 2 });
   });
-  test("rejects anonymous access and all cross-user reads and writes", async () => {
+
+  test("rejects cycles, cross-owner writes, and anonymous access", async () => {
     const { t, alice, bob } = await setup();
-    const folderId = await alice.mutation(api.global.mutations.createFolder, {
-      name: "Private",
-      parentId: null,
-    });
-    const id = await alice.mutation(api.global.mutations.createNote, {
-      folderId,
-    });
-    await expect(t.query(api.home.queries.recent, {})).rejects.toThrow();
-    expect(await bob.query(api.note.queries.get, { id })).toBeNull();
-    expect(await bob.query(api.home.queries.recent, {})).toEqual([]);
-    expect(
-      await bob.query(api.search.queries.search, { text: "Private" }),
-    ).toEqual([]);
+    const root = await alice.folder({ name: "Root" });
+    const child = await alice.folder({ name: "Child", parentId: root.id });
+    const note = await alice.note({ folderId: root.id });
+    for (const parentId of [root.id, child.id]) {
+      await expect(alice.folder({ ...root, parentId })).rejects.toThrow(
+        "descendants",
+      );
+    }
+    const foreign = await bob.folder({ name: "Private" });
+    await expect(alice.note({ ...note, folderId: foreign.id })).rejects.toThrow(
+      "not synced",
+    );
     await expect(
-      bob.query(api.global.queries.contents, {
-        folderId,
-        foldersCursor: null,
-        notesCursor: null,
+      alice.folder({ ...root, parentId: foreign.id }),
+    ).rejects.toThrow("not synced");
+    // Neither client IDs nor Convex IDs reach another owner's records.
+    await expect(bob.folder({ ...root, name: "Changed" })).resolves.toMatchObject(
+      { remoteId: expect.not.stringMatching(root.remoteId) },
+    );
+    await expect(bob.folder({ ...root, id: root.remoteId })).rejects.toThrow(
+      "Folder not found",
+    );
+    await expect(bob.note({ ...note, id: note.remoteId, folderId: foreign.id })).rejects.toThrow(
+      "Note not found",
+    );
+    expect((await bob.changes()).notes).toEqual([]);
+    await expect(
+      t.query(api.global.queries.syncNotes, {
+        since: 0,
+        paginationOpts: { numItems: 10, cursor: null },
       }),
     ).rejects.toThrow();
-    await expect(
-      bob.mutation(api.global.mutations.createNote, { folderId }),
-    ).rejects.toThrow();
-    await expect(
-      bob.mutation(api.global.mutations.createFolder, {
-        name: "Intruder",
-        parentId: folderId,
-      }),
-    ).rejects.toThrow();
-    await expect(
-      bob.mutation(api.global.mutations.renameFolder, {
-        id: folderId,
-        name: "Changed",
-      }),
-    ).rejects.toThrow();
-    await expect(
-      bob.mutation(api.global.mutations.deleteFolder, { id: folderId }),
-    ).rejects.toThrow();
-    await expect(
-      bob.mutation(api.global.mutations.updateNote, { id, title: "Changed" }),
-    ).rejects.toThrow();
-    await expect(
-      bob.mutation(api.global.mutations.deleteNote, { id }),
-    ).rejects.toThrow();
+    expect(await t.query(api.global.queries.syncHead, {})).toBeNull();
     await expect(
       bob.action(api.note.actions.uploadImage, {
-        noteId: id,
+        noteId: note.remoteId as Id<"notes">,
         contentType: "image/png",
         bytes: new ArrayBuffer(1),
       }),
     ).rejects.toThrow();
   });
-  test("paginates folders and notes independently", async () => {
+
+  test("enforces nesting limits for the entire moved subtree", async () => {
     const { alice } = await setup();
-    const folderId = await alice.mutation(api.global.mutations.createFolder, {
-      name: "Parent",
-      parentId: null,
-    });
-    for (let i = 0; i < 35; i++) {
-      await alice.mutation(api.global.mutations.createFolder, {
-        name: `Folder ${i}`,
-        parentId: folderId,
-      });
-      await alice.mutation(api.global.mutations.createNote, { folderId });
-    }
-    const first = await alice.query(api.global.queries.contents, {
-      folderId,
-      foldersCursor: null,
-      notesCursor: null,
-    });
-    expect(first.folders).toHaveLength(30);
-    expect(first.notes).toHaveLength(30);
-    const next = await alice.query(api.global.queries.contents, {
-      folderId,
-      foldersCursor: first.foldersCursor,
-      notesCursor: first.notesCursor,
-    });
-    expect(next.folders).toHaveLength(5);
-    expect(next.notes).toHaveLength(5);
-    expect(next.foldersCursor).toBeNull();
-    expect(next.notesCursor).toBeNull();
-    expect(new Set([...first.notes, ...next.notes].map((n) => n.id)).size).toBe(
-      35,
+    let parent = await alice.folder({ name: "Level 1" });
+    for (let level = 2; level <= 30; level++)
+      parent = await alice.folder({ name: `Level ${level}`, parentId: parent.id });
+    const root = await alice.folder({ name: "Moved" });
+    const child = await alice.folder({ name: "Child", parentId: root.id });
+    const leaf = await alice.folder({ name: "Leaf", parentId: child.id });
+    await expect(alice.folder({ ...root, parentId: parent.id })).rejects.toThrow(
+      "32 levels",
+    );
+    await alice.folder({ ...child, parentId: parent.id });
+    await expect(alice.folder({ ...root, parentId: leaf.id })).rejects.toThrow(
+      "32 levels",
+    );
+    await expect(alice.folder({ parentId: leaf.id })).rejects.toThrow(
+      "32 levels",
     );
   });
-  test("hides a deleted tree immediately and removes it in bounded jobs", async () => {
+
+  test("detects edit conflicts and validates note content", async () => {
+    const { alice } = await setup();
+    const folder = await alice.folder();
+    const note = await alice.note({ folderId: folder.id, content: "<p>One</p>" });
+    await alice.note({ ...note, content: "<p>Two</p>" });
+    await expect(alice.note({ ...note, content: "<p>Stale</p>" })).rejects.toMatchObject(
+      { data: { revision: 2 } },
+    );
+    await expect(
+      alice.note({ ...note, revision: 2, title: "x".repeat(201) }),
+    ).rejects.toThrow("200 characters");
+    await expect(
+      alice.note({ ...note, revision: 2, content: '<img src="data:image/png;base64,">' }),
+    ).rejects.toThrow("Upload images");
+  });
+
+  test("pulls only rows changed since the last sync", async () => {
     vi.useFakeTimers();
     try {
-      const { t, alice } = await setup();
-      const root = await alice.mutation(api.global.mutations.createFolder, {
-        name: "Root",
-        parentId: null,
-      });
-      const nested = await alice.mutation(api.global.mutations.createFolder, {
-        name: "Child",
-        parentId: root,
-      });
-      const id = await alice.mutation(api.global.mutations.createNote, {
-        folderId: nested,
-      });
-      await alice.mutation(api.global.mutations.deleteFolder, { id: root });
-      expect(await alice.query(api.note.queries.get, { id })).toBeNull();
-      await expect(
-        alice.mutation(api.global.mutations.createNote, { folderId: nested }),
-      ).rejects.toThrow();
-      await t.finishAllScheduledFunctions(() => vi.runAllTimers());
-      expect(await t.run((ctx) => ctx.db.get("folders", root))).toBeNull();
-      expect(await t.run((ctx) => ctx.db.get("folders", nested))).toBeNull();
-      expect(await t.run((ctx) => ctx.db.get("notes", id))).toBeNull();
+      const { alice } = await setup();
+      vi.setSystemTime(1_000);
+      const folder = await alice.folder({ name: "Old" });
+      const old = await alice.note({ folderId: folder.id, title: "Old" });
+      vi.setSystemTime(5_000);
+      const fresh = await alice.note({ folderId: folder.id, title: "New" });
+      expect(await alice.query(api.global.queries.syncHead, {})).toBe(5_000);
+      const changes = await alice.changes(5_000);
+      expect(changes.folders).toEqual([]);
+      expect(changes.notes.map((n) => n.id)).toEqual([fresh.id]);
+      expect((await alice.changes()).notes.map((n) => n.id)).toEqual([
+        old.id,
+        fresh.id,
+      ]);
     } finally {
       vi.useRealTimers();
     }
   });
+
+  test("tombstones a deleted tree in bounded jobs and never resurrects it", async () => {
+    vi.useFakeTimers();
+    try {
+      const { t, alice } = await setup();
+      const root = await alice.folder({ name: "Root" });
+      const nested = await alice.folder({ name: "Child", parentId: root.id });
+      const note = await alice.note({ folderId: nested.id, content: "<p>x</p>" });
+      expect(await alice.folder({ ...root, deleted: true })).toMatchObject({
+        deleted: true,
+      });
+      await t.finishAllScheduledFunctions(() => vi.runAllTimers());
+      const { folders, notes } = await alice.changes();
+      expect(folders.every((f) => f.deleted)).toBe(true);
+      expect(notes).toEqual([
+        expect.objectContaining({ id: note.id, deleted: true, content: "" }),
+      ]);
+      // Delayed writes from another device resolve to the tombstones.
+      expect(await alice.folder({ ...root, name: "Renamed" })).toMatchObject({
+        deleted: true,
+        name: "Root",
+      });
+      expect(await alice.note({ ...note, title: "Edited" })).toMatchObject({
+        deleted: true,
+      });
+      expect(
+        await alice.note({ folderId: nested.id, title: "Created offline" }),
+      ).toMatchObject({ deleted: true });
+      expect(
+        await alice.folder({ parentId: nested.id, name: "Created offline" }),
+      ).toMatchObject({ deleted: true });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   test("stores images outside the note and cleans them up on deletion", async () => {
     vi.useFakeTimers();
     try {
       const { t, alice } = await setup();
-      const folderId = await alice.mutation(api.global.mutations.createFolder, {
-        name: "Images",
-        parentId: null,
-      });
-      const id = await alice.mutation(api.global.mutations.createNote, {
-        folderId,
-      });
+      const folder = await alice.folder({ name: "Images" });
+      const note = await alice.note({ folderId: folder.id });
+      const noteId = note.remoteId as Id<"notes">;
       const imageId = await alice.action(api.note.actions.uploadImage, {
-        noteId: id,
+        noteId,
         bytes: new Uint8Array([137, 80, 78, 71]).buffer,
         contentType: "image/png",
       });
@@ -389,11 +298,11 @@ describe("workspace", () => {
       const attachments = await t.run((ctx) =>
         ctx.db
           .query("attachments")
-          .withIndex("by_noteId", (q) => q.eq("noteId", id))
+          .withIndex("by_noteId", (q) => q.eq("noteId", noteId))
           .take(10),
       );
       expect(attachments).toHaveLength(1);
-      await alice.mutation(api.global.mutations.deleteNote, { id });
+      await alice.note({ ...note, deleted: true });
       await t.finishAllScheduledFunctions(() => vi.runAllTimers());
       expect(
         await t.run((ctx) => ctx.storage.get(attachments[0].storageId)),

@@ -1,57 +1,85 @@
 "use client";
-import { createContext, use, type ReactNode } from "react";
-import * as actions from "@/lib/workspace-actions";
-export type Folder = {
-  id: string;
-  name: string;
-  parentId: string | null;
-  createdAt: number;
-  updatedAt: number;
-};
+import { createContext, use, useEffect, useState, type ReactNode } from "react";
+import { useConvex, useConvexAuth, useQuery } from "convex/react";
+import { useValue, useObservable } from "@legendapp/state/react";
+import { api } from "../../../convex/_generated/api";
+import { createWorkspace, type Workspace, type User, type Folder, type Note, type WorkspaceItem } from "@/state/workspace";
+import { session$ } from "@/state/session";
+import { Button } from "@/components/ui/button";
+export type { Folder, Note, User, WorkspaceItem } from "@/state/workspace";
 
-export type Note = {
-  id: string;
-  title: string;
-  excerpt: string;
-  revision: number;
-  folderId: string;
-  createdAt: number;
-  updatedAt: number;
-};
-
-export type User = {
-  name: string;
-  email: string;
-  image?: string;
-};
-
-export type WorkspaceItem =
-  { kind: "folder"; folder: Folder } | { kind: "note"; note: Note };
-
-const WorkspaceContext = createContext<User | null>(null);
+const WorkspaceContext = createContext<{ user: User; store: Workspace } | null>(null);
 export function useWorkspace() {
-  const user = use(WorkspaceContext);
-  if (!user) throw new Error("WorkspaceProvider is missing");
-  return { user, ...actions };
+  const context = use(WorkspaceContext);
+  if (!context) throw new Error("WorkspaceProvider is missing");
+  return { ...context, ...context.store.actions };
 }
-export function WorkspaceProvider({
-  user,
-  children,
-}: {
-  user: User;
-  children: ReactNode;
-}) {
-  return <WorkspaceContext value={user}>{children}</WorkspaceContext>;
+export function WorkspaceGate({ children, fallback }: { children: ReactNode; fallback: ReactNode }) {
+  return use(WorkspaceContext) ? children : fallback;
 }
-export function toWorkspaceItems(
-  folders: Folder[],
-  notes: Note[],
-): WorkspaceItem[] {
-  return [
-    ...folders.map((folder) => ({ kind: "folder" as const, folder })),
-    ...notes.map((note) => ({ kind: "note" as const, note })),
-  ];
+export function WorkspaceProvider({ children }: { children: ReactNode }) {
+  const { isAuthenticated, isLoading } = useConvexAuth();
+  const liveUser = useQuery(api.global.queries.getCurrentUser, isAuthenticated ? {} : "skip");
+  const online$ = useObservable(true);
+  const mounted$ = useObservable(false);
+  const user = useValue(session$.user);
+  const online = useValue(online$);
+  const mounted = useValue(mounted$);
+  useEffect(() => {
+    mounted$.set(true);
+    const update = () => online$.set(navigator.onLine);
+    update();
+    window.addEventListener("online", update);
+    window.addEventListener("offline", update);
+    const storage = (event: StorageEvent) => {
+      if (event.key === "notes-session") window.location.reload();
+    };
+    window.addEventListener("storage", storage);
+    return () => {
+      window.removeEventListener("online", update); window.removeEventListener("offline", update);
+      window.removeEventListener("storage", storage);
+    };
+  }, [mounted$, online$]);
+  useEffect(() => {
+    if (liveUser) session$.user.set({ ...liveUser, image: liveUser.image ?? undefined });
+    else if (online && !isLoading && (!isAuthenticated || liveUser === null)) {
+      session$.user.set(null);
+      window.location.replace("/sign-in");
+    }
+  }, [liveUser, online, isLoading, isAuthenticated]);
+  if (!mounted || !user) return children;
+  return <UserWorkspace key={user.id} user={user} authenticated={isAuthenticated && liveUser?.id === user.id} online={online}>{children}</UserWorkspace>;
 }
-export function getItemRecord(item: WorkspaceItem): Folder | Note {
-  return item.kind === "folder" ? item.folder : item.note;
+function UserWorkspace({ user, authenticated, online, children }: { user: User; authenticated: boolean; online: boolean; children: ReactNode }) {
+  const client = useConvex();
+  const [store] = useState(() => createWorkspace(client, user.id));
+  useEffect(() => {
+    store.ready$.set(authenticated && online);
+    store.online$.set(online);
+  }, [store, authenticated, online]);
+  useEffect(() => {
+    // React Strict Mode can mount effects twice; enable again after cleanup.
+    store.folderSync$.isSyncEnabled.set(true);
+    store.noteSync$.isSyncEnabled.set(true);
+    store.folders$.get(); store.notes$.get(); store.drafts$.get();
+    return () => store.dispose();
+  }, [store]);
+  const persisted = useValue(() => store.folderSync$.isPersistLoaded.get() && store.noteSync$.isPersistLoaded.get() && store.draftSync$.isPersistLoaded.get());
+  return <WorkspaceContext value={persisted ? { user, store } : null}>{children}</WorkspaceContext>;
 }
+export function WorkspaceSyncStatus() {
+  const { store } = useWorkspace();
+  const online = useValue(store.online$);
+  const errors = useValue(store.errors$);
+  const pending = useValue(() => store.inFlight$.get() > 0);
+  const loaded = useValue(() => store.folderSync$.isLoaded.get() && store.noteSync$.isLoaded.get());
+  const error = Object.values(errors)[0];
+  return <div className="px-2 py-1 text-xs text-muted-foreground" role="status">
+    {error ? <><p className="text-destructive">Sync needs attention: {error} Your local edits are kept.</p><Button size="sm" variant="ghost" onClick={() => store.retry()}>Retry sync</Button></>
+      : !online ? "Offline · changes saved on this device" : pending ? "Syncing changes…" : !loaded ? "Downloading workspace…" : "Synced"}
+  </div>;
+}
+export function toWorkspaceItems(folders: Folder[], notes: Note[]): WorkspaceItem[] {
+  return [...folders.map(folder => ({ kind: "folder" as const, folder })), ...notes.map(note => ({ kind: "note" as const, note }))];
+}
+export function getItemRecord(item: WorkspaceItem): Folder | Note { return item.kind === "folder" ? item.folder : item.note; }

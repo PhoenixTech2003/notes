@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { WorkspaceLink as Link } from "@/state/navigation";
 import { formatDistanceToNowStrict } from "date-fns";
 import { FileTextIcon, FolderIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";

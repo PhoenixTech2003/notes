@@ -4,22 +4,6 @@ import type { QueryCtx } from "./_generated/server";
 import { authComponent } from "./auth";
 
 export * from "./validators";
-export const asFolder = (f: Doc<"folders">) => ({
-  id: f._id,
-  parentId: f.parentId,
-  name: f.name,
-  createdAt: f._creationTime,
-  updatedAt: f.updatedAt,
-});
-export const asNote = (n: Doc<"notes">) => ({
-  id: n._id,
-  folderId: n.folderId,
-  title: n.title,
-  excerpt: n.excerpt,
-  createdAt: n._creationTime,
-  updatedAt: n.updatedAt,
-  revision: n.revision,
-});
 export async function owner(ctx: QueryCtx) {
   return (await authComponent.getAuthUser(ctx))._id;
 }
@@ -46,7 +30,7 @@ export async function ownedNote(
   id: Id<"notes">,
 ) {
   const note = await ctx.db.get("notes", id);
-  if (!note || note.ownerId !== ownerId)
+  if (!note || note.ownerId !== ownerId || note.deleted)
     throw new ConvexError("Note not found");
   await trail(ctx, ownerId, note.folderId);
   return note;

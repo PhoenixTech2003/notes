@@ -17,6 +17,8 @@ Apply these rules when creating, changing, or reviewing filters, search, sorting
 
 ## 3. Prioritize server-side filtered data
 
+> Exception: workspace folders and notes are local-first (see [data layer rules](data-layer-instructions.md#local-first-workspace-data)). Filter and search them from the local replicas with shallow URL updates; the rules below apply to server-only data.
+
 - Filter controls may be focused Client Components. Keep the route shell and data loading on the server; an interactive control does not require moving the results' data access into client code.
 - Use `createLoader` from `nuqs/server` to parse the page's asynchronous `searchParams` before querying. Pass typed values as arguments to the relevant Convex query in `convex/<page-name>/queries.ts` or `convex/global/queries.ts` and follow the [data layer rules](data-layer-instructions.md).
 - Prefer applying search, filtering, sorting, pagination, and aggregate calculations in database queries. Do not fetch an entire dataset into the browser just to filter it. Lists, counts, and summaries affected by a filter must use the same validated criteria.

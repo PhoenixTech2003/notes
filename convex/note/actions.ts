@@ -1,6 +1,6 @@
 import { v, ConvexError } from "convex/values";
 import { action } from "../_generated/server";
-import { api, internal } from "../_generated/api";
+import { internal } from "../_generated/api";
 export const uploadImage = action({
   args: { noteId: v.id("notes"), bytes: v.bytes(), contentType: v.string() },
   returns: v.string(),
@@ -18,8 +18,7 @@ export const uploadImage = action({
       throw new ConvexError(
         "Use a JPEG, PNG, WebP, GIF or AVIF image under 5 MB",
       );
-    if (!(await ctx.runQuery(api.note.queries.get, { id: args.noteId })))
-      throw new ConvexError("Note not found");
+    // attachImage checks ownership; a rejected upload removes the stored file.
     const storageId = await ctx.storage.store(
       new Blob([args.bytes], { type: args.contentType }),
     );
