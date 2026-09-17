@@ -56,7 +56,21 @@ function UserWorkspace({ user, authenticated, online, children }: { user: User; 
   useEffect(() => {
     store.ready$.set(authenticated && online);
     store.online$.set(online);
+    if (authenticated && online) store.syncNow();
   }, [store, authenticated, online]);
+  useEffect(() => {
+    // A phone suspends the tab: writes in flight never answer and Legend does
+    // not retry them, so re-send anything outstanding on the way back in.
+    const resume = () => { if (document.visibilityState === "visible") store.syncNow(); };
+    document.addEventListener("visibilitychange", resume);
+    window.addEventListener("pageshow", resume);
+    window.addEventListener("focus", resume);
+    return () => {
+      document.removeEventListener("visibilitychange", resume);
+      window.removeEventListener("pageshow", resume);
+      window.removeEventListener("focus", resume);
+    };
+  }, [store]);
   useEffect(() => {
     // React Strict Mode can mount effects twice; enable again after cleanup.
     store.folderSync$.isSyncEnabled.set(true);

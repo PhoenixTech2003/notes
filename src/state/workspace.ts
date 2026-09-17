@@ -21,7 +21,7 @@ const SYNC_OVERLAP_MS = 10_000;
 /** Legend `changesSince: "last-sync"` list: pull every row changed since `lastSync`. */
 function pullChanges<T extends { id: string; writeId: string }>(
   client: ConvexReactClient, query: ChangesQuery<T>, ready$: Observable<boolean>,
-  onPulled: (rows: T[]) => void,
+  onPulled: (rows: T[]) => void, hasUnsentEdit: (id: string) => boolean,
 ) {
   return async ({ lastSync }: { lastSync: number | undefined }) => {
     await when(ready$);
@@ -34,7 +34,9 @@ function pullChanges<T extends { id: string; writeId: string }>(
       cursor = page.isDone ? null : page.continueCursor;
     } while (cursor);
     onPulled(rows);
-    return rows;
+    // Applying a row over an unsent local edit would discard that edit. Hold it
+    // back until this device's write lands; the row is pulled again afterwards.
+    return rows.filter(row => !hasUnsentEdit(row.id));
   };
 }
 /** Refresh whenever the server's newest change moves. */
@@ -53,8 +55,23 @@ function deviceId() {
   return created;
 }
 
-export function createWorkspace(client: ConvexReactClient, userId: string) {
+// A backgrounded phone or a dead socket can leave a write pending forever, with
+// no error to retry from, so every write gives up and tries again later.
+const WRITE_TIMEOUT_MS = 15_000;
+
+export function createWorkspace(client: ConvexReactClient, userId: string, options: { writeTimeoutMs?: number } = {}) {
   const device = deviceId();
+  const writeTimeout = options.writeTimeoutMs ?? WRITE_TIMEOUT_MS;
+  const withTimeout = async <T>(pending: Promise<T>) => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await Promise.race([pending, new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error("The server did not answer; this device will try again.")), writeTimeout);
+      })]);
+    } finally {
+      clearTimeout(timer);
+    }
+  };
   const ready$ = observable(false);
   const online$ = observable(typeof navigator !== "undefined" && navigator.onLine);
   const errors$ = observable<Record<string, string>>({});
@@ -90,6 +107,11 @@ export function createWorkspace(client: ConvexReactClient, userId: string) {
   const writeLocalNote = (record: Note) => {
     dirty$[record.id].set(record.writeId);
     notes$[record.id].set(record);
+  };
+  /** A local change this device made that the server has not stored yet. */
+  const hasUnsentEdit = (id: string) => {
+    const pending = dirty$[id].peek();
+    return pending !== undefined && pending !== confirmed$[id].peek();
   };
   let reconcile: ReturnType<typeof setTimeout> | undefined;
   // Deferred: Legend is mid-sync while `list` resolves, and writing to another
@@ -146,7 +168,7 @@ export function createWorkspace(client: ConvexReactClient, userId: string) {
     persist: { name: "folders", indexedDB: { prefixID: userId } },
     changesSince: "last-sync", fieldUpdatedAt: "updatedAt", fieldDeleted: "deleted",
     waitFor: ready$,
-    list: pullChanges(client, api.global.queries.syncFolders, ready$, markConfirmed),
+    list: pullChanges(client, api.global.queries.syncFolders, ready$, markConfirmed, hasUnsentEdit),
     subscribe: subscribeToHead(client),
     // Children wait for their parent's first write; a parent already removed
     // locally was deleted remotely, and the server resolves the child to a tombstone.
@@ -158,7 +180,7 @@ export function createWorkspace(client: ConvexReactClient, userId: string) {
   async function saveFolder(record: Folder, params: Pick<SyncedSetParams<Folder>, "cancelRetry">): Promise<Folder> {
     return serial(record.id, async () => {
       await when(ready$);
-      const saved = await client.mutation(api.global.mutations.syncFolderWrite, { record, deviceId: device });
+      const saved = await withTimeout(client.mutation(api.global.mutations.syncFolderWrite, { record, deviceId: device }));
       confirmSaved(record.id, record.writeId, saved.writeId);
       errors$[record.id].delete();
       return saved;
@@ -169,7 +191,7 @@ export function createWorkspace(client: ConvexReactClient, userId: string) {
     persist: { name: "notes", indexedDB: { prefixID: userId } },
     changesSince: "last-sync", fieldUpdatedAt: "updatedAt", fieldDeleted: "deleted",
     waitFor: ready$,
-    list: pullChanges(client, api.global.queries.syncNotes, ready$, markConfirmed),
+    list: pullChanges(client, api.global.queries.syncNotes, ready$, markConfirmed, hasUnsentEdit),
     subscribe: subscribeToHead(client),
     waitForSet: ({ value }: { value: Note }) => () => ready$.get() && storedRemotely$(value.folderId).get(),
     create: saveNote,
@@ -179,7 +201,7 @@ export function createWorkspace(client: ConvexReactClient, userId: string) {
     return serial(record.id, async () => {
       await when(ready$);
       const revision = Math.max(record.revision, acknowledged$[record.id].peek() ?? 0);
-      const saved = await client.mutation(api.global.mutations.syncNoteWrite, { record: { ...record, revision }, deviceId: device });
+      const saved = await withTimeout(client.mutation(api.global.mutations.syncNoteWrite, { record: { ...record, revision }, deviceId: device }));
       acknowledged$[record.id].set(saved.revision);
       confirmSaved(record.id, record.writeId, saved.writeId);
       conflicts$[record.id].delete();
@@ -198,10 +220,7 @@ export function createWorkspace(client: ConvexReactClient, userId: string) {
    * confirmed, has changes the server lacks. Records this device never touched
    * are skipped, so a stale local copy cannot overwrite another device's edit.
    */
-  const needsSending = (record: Folder | Note) => {
-    const pending = dirty$[record.id].peek();
-    return !record.remoteId || (pending !== undefined && pending !== confirmed$[record.id].peek());
-  };
+  const needsSending = (record: Folder | Note) => !record.remoteId || hasUnsentEdit(record.id);
 
   /**
    * Re-sends every record the server has not confirmed: offline creates, writes
@@ -336,6 +355,12 @@ export function createWorkspace(client: ConvexReactClient, userId: string) {
         ...Object.values(folders$.get()).filter(f => getTrail(f.id).length && (!query || f.name.toLocaleLowerCase().includes(query))).map(folder => ({ kind: "folder" as const, folder })),
         ...Object.values(notes$.get()).filter(n => !n.deleted && getTrail(n.folderId).length && (!query || `${n.title} ${n.content.replace(/<[^>]*>/g, " ")}`.toLocaleLowerCase().includes(query))).map(note => ({ kind: "note" as const, note })),
       ].sort((a, b) => (b.kind === "folder" ? b.folder.updatedAt : b.note.updatedAt) - (a.kind === "folder" ? a.folder.updatedAt : a.note.updatedAt));
+    },
+    /** Pulls and re-sends anything outstanding: on reconnect, or on returning to the app. */
+    syncNow() {
+      if (!ready$.peek()) return;
+      void folderSync$.sync(); void noteSync$.sync();
+      void recoverUnsyncedEdits();
     },
     retry() {
       // Rejected writes are not retried by Legend, so send them again.

@@ -24,10 +24,9 @@ beforeEach(() => {
   });
 });
 
-/** Every device re-pulls when any device writes, like the syncHead subscription. */
-const serverChanged = new Set<() => void>();
-
 async function setup() {
+  /** Every device re-pulls when any device writes, like the syncHead subscription. */
+  const serverChanged = new Set<() => void>();
   const t = convexTest(schema, modules);
   betterAuth.register(t);
   const now = Date.now();
@@ -40,11 +39,13 @@ async function setup() {
   const identity = { subject: user._id, sessionId: session._id };
 
   // One signed-in user on several devices: the same identity, separate local stores.
-  function device(name: string): Workspace {
+  const control = { hangWrites: false };
+  function device(name: string, options?: { writeTimeoutMs?: number }): Workspace {
     const backend = t.withIdentity(identity);
     const client = {
       query: (fn: Parameters<typeof backend.query>[0], args: Parameters<typeof backend.query>[1]) => backend.query(fn, args),
       mutation: async (fn: Parameters<typeof backend.mutation>[0], args: Parameters<typeof backend.mutation>[1]) => {
+        if (control.hangWrites) return new Promise(() => {});
         const result = await backend.mutation(fn, args);
         for (const notify of [...serverChanged]) notify();
         return result;
@@ -56,7 +57,7 @@ async function setup() {
         },
       }),
     } as unknown as ConvexReactClient;
-    const store = createWorkspace(client, name);
+    const store = createWorkspace(client, name, options);
     store.ready$.set(true);
     store.online$.set(true);
     store.folderSync$.isSyncEnabled.set(true);
@@ -66,7 +67,7 @@ async function setup() {
     store.drafts$.get();
     return store;
   }
-  return { t, device };
+  return { t, device, control };
 }
 
 const loaded = (store: Workspace) =>
@@ -197,6 +198,66 @@ describe("multi-device sync", () => {
       expect(notes.map(note => note.title).sort()).toEqual(["", "Created on device 2"]);
     }, { timeout: 5000 });
     await vi.waitFor(() => expect(first.notes$[noteId].title.get()).toBe("Created on device 2"), { timeout: 5000 });
+  });
+
+  test("a write that never completes is retried instead of hanging forever", async () => {
+    const { t, device, control } = await setup();
+    const first = device("device-1");
+    await loaded(first);
+    const folderId = await first.actions.createFolder("Shared", null);
+    const noteId = await first.actions.createNote(folderId);
+    await vi.waitFor(async () => expect((await t.run(ctx => ctx.db.query("notes").collect())).length).toBe(1), { timeout: 5000 });
+
+    const second = device("device-2", { writeTimeoutMs: 300 });
+    await loaded(second);
+    await vi.waitFor(() => expect(second.notes$[noteId].get()).toBeTruthy(), { timeout: 5000 });
+
+    // The phone is backgrounded: the request is sent but never answered.
+    control.hangWrites = true;
+    await second.actions.updateNote(noteId, { title: "Typed on the phone", content: "<p>phone</p>" });
+    await new Promise(resolve => setTimeout(resolve, 1500));
+    expect((await t.run(ctx => ctx.db.query("notes").collect()))[0].title).toBe("");
+
+    // Back in the foreground with a working connection.
+    control.hangWrites = false;
+    second.syncNow();
+    await vi.waitFor(async () => {
+      const [note] = await t.run(ctx => ctx.db.query("notes").collect());
+      expect(note.title).toBe("Typed on the phone");
+    }, { timeout: 5000 });
+  });
+
+  test("a refresh does not overwrite a local edit that has not synced yet", async () => {
+    const { t, device, control } = await setup();
+    const first = device("device-1");
+    await loaded(first);
+    const folderId = await first.actions.createFolder("Shared", null);
+    const noteId = await first.actions.createNote(folderId);
+    await first.actions.updateNote(noteId, { title: "From device 1", content: "<p>one</p>" });
+    await vi.waitFor(async () => expect((await t.run(ctx => ctx.db.query("notes").collect())).length).toBe(1), { timeout: 5000 });
+
+    const second = device("device-2", { writeTimeoutMs: 300 });
+    await loaded(second);
+    await vi.waitFor(() => expect(second.notes$[noteId].title.get()).toBe("From device 1"), { timeout: 5000 });
+
+    // Typed as the phone suspends the tab, so Legend never records it as
+    // pending, and the connection is down when the app comes back.
+    second.dispose();
+    control.hangWrites = true;
+    await second.actions.updateNote(noteId, { title: "Typed on the phone", content: "<p>phone</p>" });
+    await new Promise(resolve => setTimeout(resolve, 800));
+
+    const refreshed = device("device-2", { writeTimeoutMs: 300 });
+    await loaded(refreshed);
+    await new Promise(resolve => setTimeout(resolve, 800));
+    expect(refreshed.notes$[noteId].title.get()).toBe("Typed on the phone");
+
+    control.hangWrites = false;
+    refreshed.syncNow();
+    await vi.waitFor(async () => {
+      const [note] = await t.run(ctx => ctx.db.query("notes").collect());
+      expect(note.title).toBe("Typed on the phone");
+    }, { timeout: 5000 });
   });
 
   test("a second device can create folders and notes of its own", async () => {
