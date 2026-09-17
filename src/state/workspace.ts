@@ -19,7 +19,10 @@ type ChangesQuery<T> = FunctionReference<"query", "public", { since: number; pag
 const SYNC_OVERLAP_MS = 10_000;
 
 /** Legend `changesSince: "last-sync"` list: pull every row changed since `lastSync`. */
-function pullChanges<T>(client: ConvexReactClient, query: ChangesQuery<T>, ready$: Observable<boolean>) {
+function pullChanges<T extends { id: string; writeId: string }>(
+  client: ConvexReactClient, query: ChangesQuery<T>, ready$: Observable<boolean>,
+  onPulled: (rows: T[]) => void,
+) {
   return async ({ lastSync }: { lastSync: number | undefined }) => {
     await when(ready$);
     const since = lastSync ? Math.max(0, lastSync - SYNC_OVERLAP_MS) : 0;
@@ -30,6 +33,7 @@ function pullChanges<T>(client: ConvexReactClient, query: ChangesQuery<T>, ready
       rows.push(...page.page);
       cursor = page.isDone ? null : page.continueCursor;
     } while (cursor);
+    onPulled(rows);
     return rows;
   };
 }
@@ -52,6 +56,24 @@ export function createWorkspace(client: ConvexReactClient, userId: string) {
   }));
   /** Server revisions of notes whose edits were rejected as conflicts. */
   const conflicts$ = observable<Record<string, number>>({});
+  // The write ID the server last stored for each record. Legend drops changes
+  // made while syncing is disabled (a closing tab, a signed-out moment) without
+  // recording them as pending, so a record whose local write ID differs from
+  // this one is unsynced no matter what Legend believes.
+  const confirmed$ = observable(synced({
+    initial: {} as Record<string, string>,
+    persist: { name: `notes-confirmed-${userId}`, plugin: ObservablePersistLocalStorage },
+  }));
+  let reconcile: ReturnType<typeof setTimeout> | undefined;
+  // Deferred: Legend is mid-sync while `list` resolves, and writing to another
+  // synced observable inside that pass stalls its queue.
+  const markConfirmed = (rows: { id: string; writeId: string }[]) => {
+    queueMicrotask(() => {
+      for (const row of rows) confirmed$[row.id].set(row.writeId);
+      clearTimeout(reconcile);
+      reconcile = setTimeout(resendUnsynced, 250);
+    });
+  };
   const writes = new Map<string, Promise<unknown>>();
   // Counted here because Legend's `isSetting` stays true after a set fails.
   const inFlight$ = observable(0);
@@ -84,7 +106,7 @@ export function createWorkspace(client: ConvexReactClient, userId: string) {
     persist: { name: "folders", indexedDB: { prefixID: userId } },
     changesSince: "last-sync", fieldUpdatedAt: "updatedAt", fieldDeleted: "deleted",
     waitFor: ready$,
-    list: pullChanges(client, api.global.queries.syncFolders, ready$),
+    list: pullChanges(client, api.global.queries.syncFolders, ready$, markConfirmed),
     subscribe: subscribeToHead(client),
     // Children wait for their parent's first write; a parent already removed
     // locally was deleted remotely, and the server resolves the child to a tombstone.
@@ -93,10 +115,11 @@ export function createWorkspace(client: ConvexReactClient, userId: string) {
     create: saveFolder,
     update: (record, params) => saveFolder(record as Folder, params),
   }));
-  async function saveFolder(record: Folder, params: SyncedSetParams<Folder>): Promise<Folder> {
+  async function saveFolder(record: Folder, params: Pick<SyncedSetParams<Folder>, "cancelRetry">): Promise<Folder> {
     return serial(record.id, async () => {
       await when(ready$);
       const saved = await client.mutation(api.global.mutations.syncFolderWrite, { record });
+      confirmed$[record.id].set(saved.writeId);
       errors$[record.id].delete();
       return saved;
     }).catch(rejectPermanently(record.id, params));
@@ -106,18 +129,19 @@ export function createWorkspace(client: ConvexReactClient, userId: string) {
     persist: { name: "notes", indexedDB: { prefixID: userId } },
     changesSince: "last-sync", fieldUpdatedAt: "updatedAt", fieldDeleted: "deleted",
     waitFor: ready$,
-    list: pullChanges(client, api.global.queries.syncNotes, ready$),
+    list: pullChanges(client, api.global.queries.syncNotes, ready$, markConfirmed),
     subscribe: subscribeToHead(client),
     waitForSet: ({ value }: { value: Note }) => () => ready$.get() && (!folders$[value.folderId].get() || !!folders$[value.folderId].remoteId.get()),
     create: saveNote,
     update: (record, params) => saveNote(record as Note, params),
   }));
-  async function saveNote(record: Note, params: SyncedSetParams<Note>): Promise<Note> {
+  async function saveNote(record: Note, params: Pick<SyncedSetParams<Note>, "cancelRetry">): Promise<Note> {
     return serial(record.id, async () => {
       await when(ready$);
       const revision = Math.max(record.revision, acknowledged$[record.id].peek() ?? 0);
       const saved = await client.mutation(api.global.mutations.syncNoteWrite, { record: { ...record, revision } });
       acknowledged$[record.id].set(saved.revision);
+      confirmed$[record.id].set(saved.writeId);
       conflicts$[record.id].delete();
       errors$[record.id].delete();
       return saved;
@@ -129,20 +153,60 @@ export function createWorkspace(client: ConvexReactClient, userId: string) {
   const draftSync$ = syncState(drafts$);
   const folderSync$ = syncState(folders$);
   const noteSync$ = syncState(notes$);
-  // A write lost before the server acknowledged it (for example, to a reload
-  // mid-sync) leaves a record without a remote ID that Legend no longer tracks
-  // as pending. Re-queue those once the replicas load; sync writes are idempotent.
-  function requeueUnsynced() {
-    const unsynced = (records: (Folder | Note)[], pending: Record<string, unknown> | undefined) => {
+  /**
+   * A record the server never stored, or one edited locally after the last pull
+   * and still carrying an unconfirmed write ID, has changes the server lacks.
+   * Records untouched since the last pull are skipped so a stale local copy can
+   * never overwrite a newer edit from another device.
+   */
+  const needsSending = (record: Folder | Note, lastSync: number | undefined) =>
+    !record.remoteId
+    || (record.writeId !== confirmed$[record.id].peek() && record.updatedAt > (lastSync ?? 0));
+
+  /**
+   * Re-sends every record the server has not confirmed: offline creates, writes
+   * lost mid-sync, and edits Legend dropped silently while syncing was disabled.
+   * Runs after each pull, so the local copy is compared against fresh server
+   * state; sync writes are idempotent, so re-sending an unchanged record is safe.
+   */
+  function resendUnsynced() {
+    if (!ready$.peek()) return;
+    const unsynced = (records: (Folder | Note)[], pending: Record<string, unknown> | undefined, lastSync: number | undefined) => {
       const pendingIds = new Set(Object.keys(pending ?? {}).map(path => path.split("/")[0]));
-      return records.filter(record => !record.remoteId && !pendingIds.has(record.id) && !errors$[record.id].peek()).map(record => record.id);
+      return records.filter(record =>
+        needsSending(record, lastSync)
+        && !pendingIds.has(record.id) && !writes.has(record.id) && !errors$[record.id].peek(),
+      ).map(record => record.id);
     };
-    for (const id of unsynced(Object.values(folders$.peek()), folderSync$.getPendingChanges()))
+    for (const id of unsynced(Object.values(folders$.peek()), folderSync$.getPendingChanges(), folderSync$.lastSync.peek()))
       folders$[id].writeId.set(crypto.randomUUID());
-    for (const id of unsynced(Object.values(notes$.peek()), noteSync$.getPendingChanges()))
+    for (const id of unsynced(Object.values(notes$.peek()), noteSync$.getPendingChanges(), noteSync$.lastSync.peek()))
       notes$[id].writeId.set(crypto.randomUUID());
   }
-  when(() => ready$.get() && folderSync$.isLoaded.get() && noteSync$.isLoaded.get(), requeueUnsynced);
+  /** True while any record still holds changes the server has not stored. */
+  const unsynced$ = observable(() => {
+    const confirmed = confirmed$.get();
+    const waiting = (record: Folder | Note, lastSync: number | undefined) =>
+      !record.remoteId || (record.writeId !== confirmed[record.id] && record.updatedAt > (lastSync ?? 0));
+    return Object.values(folders$.get()).some(folder => waiting(folder, folderSync$.lastSync.get()))
+      || Object.values(notes$.get()).some(note => waiting(note, noteSync$.lastSync.get()));
+  });
+
+  /**
+   * Sends edits Legend never queued, before the first pull can overwrite them:
+   * a change made while syncing was disabled is stored locally with no pending
+   * record, so only the confirmed write IDs reveal it.
+   */
+  function recoverUnsyncedEdits() {
+    const folderLastSync = folderSync$.lastSync.peek();
+    const noteLastSync = noteSync$.lastSync.peek();
+    for (const folder of Object.values(folders$.peek()))
+      if (needsSending(folder, folderLastSync)) void saveFolder(folder, { cancelRetry: false }).catch(() => {});
+    for (const note of Object.values(notes$.peek()))
+      if (needsSending(note, noteLastSync)) void saveNote(note, { cancelRetry: false }).catch(() => {});
+  }
+  when(() => ready$.get() && folderSync$.isPersistLoaded.get() && noteSync$.isPersistLoaded.get(), recoverUnsyncedEdits);
+  when(() => ready$.get() && folderSync$.isLoaded.get() && noteSync$.isLoaded.get(), resendUnsynced);
   function getTrail(id: string | null): Folder[] {
     const trail: Folder[] = [];
     const seen = new Set<string>();
@@ -220,7 +284,7 @@ export function createWorkspace(client: ConvexReactClient, userId: string) {
     },
   };
   return {
-    userId, folders$, notes$, drafts$, draftSync$, ready$, online$, errors$, folderSync$, noteSync$, inFlight$, conflicts$, actions, getTrail,
+    userId, folders$, notes$, drafts$, draftSync$, ready$, online$, errors$, folderSync$, noteSync$, inFlight$, unsynced$, conflicts$, resendUnsynced, actions, getTrail,
     items(text = ""): WorkspaceItem[] {
       const query = text.trim().toLocaleLowerCase();
       return [
@@ -236,7 +300,7 @@ export function createWorkspace(client: ConvexReactClient, userId: string) {
         if (notes$[id].peek()) notes$[id].writeId.set(crypto.randomUUID());
         else if (folders$[id].peek()) folders$[id].writeId.set(crypto.randomUUID());
       }
-      requeueUnsynced();
+      resendUnsynced();
       void folderSync$.sync(); void noteSync$.sync();
     },
     dispose() {

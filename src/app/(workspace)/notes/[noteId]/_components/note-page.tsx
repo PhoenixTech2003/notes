@@ -18,7 +18,7 @@ export function NotePage({ noteId }: { noteId: string }) {
   const trail = useValue(() => note ? store.getTrail(note.folderId) : []);
   const error = useValue(store.errors$[noteId]);
   const conflicted = useValue(() => store.conflicts$[noteId].get() !== undefined);
-  const pending = useValue(() => store.inFlight$.get() > 0);
+  const pending = useValue(() => store.inFlight$.get() > 0 || store.unsynced$.get());
   const online = useValue(store.online$);
   const loaded = useValue(store.noteSync$.isLoaded);
   const title = draft?.title ?? note?.title ?? "";
