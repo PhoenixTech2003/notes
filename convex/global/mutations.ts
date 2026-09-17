@@ -6,14 +6,14 @@ import { syncFolder, syncNote, writeFolder, writeNote, removeNote } from "./sync
 
 // Idempotent upserts used by the local-first replicas in `src/state`.
 export const syncFolderWrite = mutation({
-  args: { record: syncFolder },
+  args: { record: syncFolder, deviceId: v.optional(v.string()) },
   returns: syncFolder,
-  handler: async (ctx, { record }) => writeFolder(ctx, await owner(ctx), record),
+  handler: async (ctx, { record, deviceId }) => writeFolder(ctx, await owner(ctx), record, deviceId),
 });
 export const syncNoteWrite = mutation({
-  args: { record: syncNote },
+  args: { record: syncNote, deviceId: v.optional(v.string()) },
   returns: syncNote,
-  handler: async (ctx, { record }) => writeNote(ctx, await owner(ctx), record),
+  handler: async (ctx, { record, deviceId }) => writeNote(ctx, await owner(ctx), record, deviceId),
 });
 
 export const purgeFolder = internalMutation({

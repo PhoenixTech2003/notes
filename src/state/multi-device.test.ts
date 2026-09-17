@@ -172,6 +172,33 @@ describe("multi-device sync", () => {
     }, { timeout: 5000 });
   });
 
+  test("a folder and note created while syncing was disabled still reach device 1", async () => {
+    const { t, device } = await setup();
+    const first = device("device-1");
+    await loaded(first);
+    const shared = await first.actions.createFolder("Shared", null);
+    await first.actions.createNote(shared);
+    await vi.waitFor(async () => expect((await t.run(ctx => ctx.db.query("notes").collect())).length).toBe(1), { timeout: 5000 });
+
+    const second = device("device-2");
+    await loaded(second);
+
+    // Created while the store was shutting down: no pending record is kept.
+    second.dispose();
+    const folderId = await second.actions.createFolder("Made on device 2", null);
+    const noteId = await second.actions.createNote(folderId);
+    await second.actions.updateNote(noteId, { title: "Created on device 2", content: "<p>hi</p>" });
+    await new Promise(resolve => setTimeout(resolve, 800));
+
+    const reopened = device("device-2");
+    await loaded(reopened);
+    await vi.waitFor(async () => {
+      const notes = await t.run(ctx => ctx.db.query("notes").collect());
+      expect(notes.map(note => note.title).sort()).toEqual(["", "Created on device 2"]);
+    }, { timeout: 5000 });
+    await vi.waitFor(() => expect(first.notes$[noteId].title.get()).toBe("Created on device 2"), { timeout: 5000 });
+  });
+
   test("a second device can create folders and notes of its own", async () => {
     const { t, device } = await setup();
     const first = device("device-1");

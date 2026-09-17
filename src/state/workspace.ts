@@ -43,7 +43,18 @@ function subscribeToHead(client: ConvexReactClient) {
     client.watchQuery(api.global.queries.syncHead, {}).onUpdate(refresh);
 }
 
+/** Stable per-browser ID, so the server records which device wrote a record. */
+function deviceId() {
+  if (typeof localStorage === "undefined") return undefined;
+  const existing = localStorage.getItem("notes-device");
+  if (existing) return existing;
+  const created = crypto.randomUUID();
+  localStorage.setItem("notes-device", created);
+  return created;
+}
+
 export function createWorkspace(client: ConvexReactClient, userId: string) {
+  const device = deviceId();
   const ready$ = observable(false);
   const online$ = observable(typeof navigator !== "undefined" && navigator.onLine);
   const errors$ = observable<Record<string, string>>({});
@@ -64,6 +75,22 @@ export function createWorkspace(client: ConvexReactClient, userId: string) {
     initial: {} as Record<string, string>,
     persist: { name: `notes-confirmed-${userId}`, plugin: ObservablePersistLocalStorage },
   }));
+  // Records changed locally, by write ID. Legend drops changes made while
+  // syncing is disabled without recording them as pending, so this is the only
+  // reliable record of what this device still owes the server.
+  const dirty$ = observable(synced({
+    initial: {} as Record<string, string>,
+    persist: { name: `notes-dirty-${userId}`, plugin: ObservablePersistLocalStorage },
+  }));
+  /** Applies a local change and remembers that the server has not stored it. */
+  const writeLocalFolder = (record: Folder) => {
+    dirty$[record.id].set(record.writeId);
+    folders$[record.id].set(record);
+  };
+  const writeLocalNote = (record: Note) => {
+    dirty$[record.id].set(record.writeId);
+    notes$[record.id].set(record);
+  };
   let reconcile: ReturnType<typeof setTimeout> | undefined;
   // Deferred: Legend is mid-sync while `list` resolves, and writing to another
   // synced observable inside that pass stalls its queue.
@@ -87,6 +114,11 @@ export function createWorkspace(client: ConvexReactClient, userId: string) {
       if (writes.get(id) === next) writes.delete(id);
     }
   };
+  /** A later local edit keeps the record dirty; only this write is confirmed. */
+  const confirmSaved = (id: string, sent: string, stored: string) => {
+    confirmed$[id].set(stored);
+    if (dirty$[id].peek() === sent) dirty$[id].delete();
+  };
   // Legend retries sets inside syncedCrud and never reaches `onError` while
   // retrying, so rejected writes must cancel their own retries.
   const rejectPermanently = (id: string, params: Pick<SyncedSetParams<unknown>, "cancelRetry">) => (error: unknown) => {
@@ -101,6 +133,14 @@ export function createWorkspace(client: ConvexReactClient, userId: string) {
     }
     throw error;
   };
+  /**
+   * Whether the server holds this folder, so records inside it can be written.
+   * A folder missing locally was deleted remotely; the server resolves those to
+   * tombstones. A confirmed write proves the folder exists even when the local
+   * copy never received its remote ID.
+   */
+  const storedRemotely$ = (id: string) => observable(() =>
+    !folders$[id].get() || !!folders$[id].remoteId.get() || confirmed$[id].get() !== undefined);
   const folders$ = observable(syncedConvexPlugin<Folder>({
     initial: {}, as: "object",
     persist: { name: "folders", indexedDB: { prefixID: userId } },
@@ -111,15 +151,15 @@ export function createWorkspace(client: ConvexReactClient, userId: string) {
     // Children wait for their parent's first write; a parent already removed
     // locally was deleted remotely, and the server resolves the child to a tombstone.
     // Legend awaits the returned selector with `when`; a plain boolean never waits.
-    waitForSet: ({ value }: { value: Folder }) => () => ready$.get() && (!value.parentId || !folders$[value.parentId].get() || !!folders$[value.parentId].remoteId.get()),
+    waitForSet: ({ value }: { value: Folder }) => () => ready$.get() && (!value.parentId || storedRemotely$(value.parentId).get()),
     create: saveFolder,
     update: (record, params) => saveFolder(record as Folder, params),
   }));
   async function saveFolder(record: Folder, params: Pick<SyncedSetParams<Folder>, "cancelRetry">): Promise<Folder> {
     return serial(record.id, async () => {
       await when(ready$);
-      const saved = await client.mutation(api.global.mutations.syncFolderWrite, { record });
-      confirmed$[record.id].set(saved.writeId);
+      const saved = await client.mutation(api.global.mutations.syncFolderWrite, { record, deviceId: device });
+      confirmSaved(record.id, record.writeId, saved.writeId);
       errors$[record.id].delete();
       return saved;
     }).catch(rejectPermanently(record.id, params));
@@ -131,7 +171,7 @@ export function createWorkspace(client: ConvexReactClient, userId: string) {
     waitFor: ready$,
     list: pullChanges(client, api.global.queries.syncNotes, ready$, markConfirmed),
     subscribe: subscribeToHead(client),
-    waitForSet: ({ value }: { value: Note }) => () => ready$.get() && (!folders$[value.folderId].get() || !!folders$[value.folderId].remoteId.get()),
+    waitForSet: ({ value }: { value: Note }) => () => ready$.get() && storedRemotely$(value.folderId).get(),
     create: saveNote,
     update: (record, params) => saveNote(record as Note, params),
   }));
@@ -139,9 +179,9 @@ export function createWorkspace(client: ConvexReactClient, userId: string) {
     return serial(record.id, async () => {
       await when(ready$);
       const revision = Math.max(record.revision, acknowledged$[record.id].peek() ?? 0);
-      const saved = await client.mutation(api.global.mutations.syncNoteWrite, { record: { ...record, revision } });
+      const saved = await client.mutation(api.global.mutations.syncNoteWrite, { record: { ...record, revision }, deviceId: device });
       acknowledged$[record.id].set(saved.revision);
-      confirmed$[record.id].set(saved.writeId);
+      confirmSaved(record.id, record.writeId, saved.writeId);
       conflicts$[record.id].delete();
       errors$[record.id].delete();
       return saved;
@@ -154,14 +194,14 @@ export function createWorkspace(client: ConvexReactClient, userId: string) {
   const folderSync$ = syncState(folders$);
   const noteSync$ = syncState(notes$);
   /**
-   * A record the server never stored, or one edited locally after the last pull
-   * and still carrying an unconfirmed write ID, has changes the server lacks.
-   * Records untouched since the last pull are skipped so a stale local copy can
-   * never overwrite a newer edit from another device.
+   * A record the server never stored, or one changed on this device and not yet
+   * confirmed, has changes the server lacks. Records this device never touched
+   * are skipped, so a stale local copy cannot overwrite another device's edit.
    */
-  const needsSending = (record: Folder | Note, lastSync: number | undefined) =>
-    !record.remoteId
-    || (record.writeId !== confirmed$[record.id].peek() && record.updatedAt > (lastSync ?? 0));
+  const needsSending = (record: Folder | Note) => {
+    const pending = dirty$[record.id].peek();
+    return !record.remoteId || (pending !== undefined && pending !== confirmed$[record.id].peek());
+  };
 
   /**
    * Re-sends every record the server has not confirmed: offline creates, writes
@@ -171,25 +211,25 @@ export function createWorkspace(client: ConvexReactClient, userId: string) {
    */
   function resendUnsynced() {
     if (!ready$.peek()) return;
-    const unsynced = (records: (Folder | Note)[], pending: Record<string, unknown> | undefined, lastSync: number | undefined) => {
+    const unsynced = (records: (Folder | Note)[], pending: Record<string, unknown> | undefined) => {
       const pendingIds = new Set(Object.keys(pending ?? {}).map(path => path.split("/")[0]));
       return records.filter(record =>
-        needsSending(record, lastSync)
+        needsSending(record)
         && !pendingIds.has(record.id) && !writes.has(record.id) && !errors$[record.id].peek(),
       ).map(record => record.id);
     };
-    for (const id of unsynced(Object.values(folders$.peek()), folderSync$.getPendingChanges(), folderSync$.lastSync.peek()))
+    for (const id of unsynced(Object.values(folders$.peek()), folderSync$.getPendingChanges()))
       folders$[id].writeId.set(crypto.randomUUID());
-    for (const id of unsynced(Object.values(notes$.peek()), noteSync$.getPendingChanges(), noteSync$.lastSync.peek()))
+    for (const id of unsynced(Object.values(notes$.peek()), noteSync$.getPendingChanges()))
       notes$[id].writeId.set(crypto.randomUUID());
   }
   /** True while any record still holds changes the server has not stored. */
   const unsynced$ = observable(() => {
     const confirmed = confirmed$.get();
-    const waiting = (record: Folder | Note, lastSync: number | undefined) =>
-      !record.remoteId || (record.writeId !== confirmed[record.id] && record.updatedAt > (lastSync ?? 0));
-    return Object.values(folders$.get()).some(folder => waiting(folder, folderSync$.lastSync.get()))
-      || Object.values(notes$.get()).some(note => waiting(note, noteSync$.lastSync.get()));
+    const dirty = dirty$.get();
+    const waiting = (record: Folder | Note) =>
+      !record.remoteId || (dirty[record.id] !== undefined && dirty[record.id] !== confirmed[record.id]);
+    return Object.values(folders$.get()).some(waiting) || Object.values(notes$.get()).some(waiting);
   });
 
   /**
@@ -197,15 +237,20 @@ export function createWorkspace(client: ConvexReactClient, userId: string) {
    * a change made while syncing was disabled is stored locally with no pending
    * record, so only the confirmed write IDs reveal it.
    */
-  function recoverUnsyncedEdits() {
-    const folderLastSync = folderSync$.lastSync.peek();
-    const noteLastSync = noteSync$.lastSync.peek();
-    for (const folder of Object.values(folders$.peek()))
-      if (needsSending(folder, folderLastSync)) void saveFolder(folder, { cancelRetry: false }).catch(() => {});
-    for (const note of Object.values(notes$.peek()))
-      if (needsSending(note, noteLastSync)) void saveNote(note, { cancelRetry: false }).catch(() => {});
+  async function recoverUnsyncedEdits() {
+    // Folders first: a note cannot be stored before the folder that holds it.
+    await Promise.all(Object.values(folders$.peek()).filter(needsSending).map(async folder => {
+      const saved = await saveFolder(folder, { cancelRetry: false }).catch(() => undefined);
+      // Without the returned remote ID the folder still looks unsynced locally,
+      // and every note inside it keeps waiting for it.
+      if (saved && !folders$[folder.id].remoteId.peek()) folders$[folder.id].remoteId.set(saved.remoteId);
+    }));
+    await Promise.all(Object.values(notes$.peek()).filter(needsSending).map(async note => {
+      const saved = await saveNote(note, { cancelRetry: false }).catch(() => undefined);
+      if (saved && !notes$[note.id].remoteId.peek()) notes$[note.id].remoteId.set(saved.remoteId);
+    }));
   }
-  when(() => ready$.get() && folderSync$.isPersistLoaded.get() && noteSync$.isPersistLoaded.get(), recoverUnsyncedEdits);
+  when(() => ready$.get() && folderSync$.isPersistLoaded.get() && noteSync$.isPersistLoaded.get(), () => void recoverUnsyncedEdits());
   when(() => ready$.get() && folderSync$.isLoaded.get() && noteSync$.isLoaded.get(), resendUnsynced);
   function getTrail(id: string | null): Folder[] {
     const trail: Folder[] = [];
@@ -235,7 +280,7 @@ export function createWorkspace(client: ConvexReactClient, userId: string) {
     return name;
   }
   function patchFolder(id: string, changes: Partial<Folder>) {
-    folders$[id].set({ ...folder(id), ...changes, updatedAt: Date.now(), writeId: crypto.randomUUID() });
+    writeLocalFolder({ ...folder(id), ...changes, updatedAt: Date.now(), writeId: crypto.randomUUID() });
   }
   function patchNote(id: string, changes: Partial<Note>) {
     const current = note(id);
@@ -243,14 +288,14 @@ export function createWorkspace(client: ConvexReactClient, userId: string) {
     if ((changes.title ?? current.title).length > 200) throw new Error("Titles must be 200 characters or fewer");
     if (new TextEncoder().encode(content).length > 350000) throw new Error("This note is too large. Split it into smaller notes.");
     const excerpt = content.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, 200);
-    notes$[id].set({ ...current, ...changes, excerpt, updatedAt: Date.now(), writeId: crypto.randomUUID() });
+    writeLocalNote({ ...current, ...changes, excerpt, updatedAt: Date.now(), writeId: crypto.randomUUID() });
   }
   const actions = {
     async createFolder(name: string, parentId: string | null) {
       if (parentId) folder(parentId);
       if (getTrail(parentId).length >= 32) throw new Error("Folders can be nested up to 32 levels");
       const id = crypto.randomUUID();
-      folders$[id].set({ id, remoteId: "", name: validateName(name), parentId, createdAt: Date.now(), updatedAt: Date.now(), deleted: false, writeId: crypto.randomUUID() });
+      writeLocalFolder({ id, remoteId: "", name: validateName(name), parentId, createdAt: Date.now(), updatedAt: Date.now(), deleted: false, writeId: crypto.randomUUID() });
       return id;
     },
     async renameFolder(id: string, name: string) { patchFolder(id, { name: validateName(name) }); },
@@ -267,7 +312,7 @@ export function createWorkspace(client: ConvexReactClient, userId: string) {
     async createNote(folderId: string) {
       folder(folderId);
       const id = crypto.randomUUID();
-      notes$[id].set({ id, remoteId: "", folderId, title: "", content: "", excerpt: "", revision: 0, createdAt: Date.now(), updatedAt: Date.now(), deleted: false, writeId: crypto.randomUUID() });
+      writeLocalNote({ id, remoteId: "", folderId, title: "", content: "", excerpt: "", revision: 0, createdAt: Date.now(), updatedAt: Date.now(), deleted: false, writeId: crypto.randomUUID() });
       return id;
     },
     async updateNote(id: string, changes: { title?: string; content?: string }) { patchNote(id, changes); },

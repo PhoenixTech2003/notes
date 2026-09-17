@@ -68,7 +68,7 @@ async function checkSubtreeDepth(ctx: QueryCtx, ownerId: string, id: Id<"folders
   }
 }
 
-export async function writeFolder(ctx: MutationCtx, ownerId: string, record: SyncFolder) {
+export async function writeFolder(ctx: MutationCtx, ownerId: string, record: SyncFolder, deviceId?: string) {
   let row = await findFolder(ctx, ownerId, record.id);
   // Replayed writes and writes to deleted folders resolve to the stored state.
   if (row && (row.lastWriteId === record.writeId || row.deleting)) return folderRecord(ctx, row);
@@ -77,7 +77,7 @@ export async function writeFolder(ctx: MutationCtx, ownerId: string, record: Syn
   const destination = await liveTrail(ctx, parent?._id ?? null);
   // A folder written into a tree deleted elsewhere is deleted too.
   const deleted = record.deleted || !destination;
-  const fields = { lastWriteId: record.writeId, updatedAt: Date.now() };
+  const fields = { lastWriteId: record.writeId, lastDeviceId: deviceId, updatedAt: Date.now() };
   if (!row) {
     if (!isClientId(record.id)) throw new ConvexError("Folder not found");
     if (destination && destination.length >= 32) throw new ConvexError("Folders can be nested up to 32 levels");
@@ -101,7 +101,7 @@ export async function writeFolder(ctx: MutationCtx, ownerId: string, record: Syn
   return folderRecord(ctx, (await ctx.db.get("folders", row._id))!);
 }
 
-export async function writeNote(ctx: MutationCtx, ownerId: string, record: SyncNote) {
+export async function writeNote(ctx: MutationCtx, ownerId: string, record: SyncNote, deviceId?: string) {
   let row = await findNote(ctx, ownerId, record.id);
   if (row && (row.lastWriteId === record.writeId || row.deleted)) return noteRecord(ctx, row);
   const folder = await findFolder(ctx, ownerId, record.folderId);
@@ -111,7 +111,7 @@ export async function writeNote(ctx: MutationCtx, ownerId: string, record: SyncN
     if (!isClientId(record.id)) throw new ConvexError("Note not found");
     const id = await ctx.db.insert("notes", {
       ownerId, clientId: record.id, folderId: folder._id, title: "", excerpt: "",
-      revision: 0, updatedAt: Date.now(), deleted: false,
+      revision: 0, updatedAt: Date.now(), deleted: false, lastDeviceId: deviceId,
     });
     await ctx.db.insert("noteContents", { ownerId, noteId: id, content: "", searchText: "Untitled" });
     row = (await ctx.db.get("notes", id))!;
@@ -137,7 +137,8 @@ export async function writeNote(ctx: MutationCtx, ownerId: string, record: SyncN
   // Moves keep the edit revision so they never conflict with concurrent edits.
   await ctx.db.patch("notes", row._id, {
     folderId: folder._id, title: record.title, excerpt: text.slice(0, 200),
-    revision: edited ? row.revision + 1 : row.revision, lastWriteId: record.writeId, updatedAt: Date.now(),
+    revision: edited ? row.revision + 1 : row.revision, lastWriteId: record.writeId,
+    lastDeviceId: deviceId, updatedAt: Date.now(),
   });
   return noteRecord(ctx, (await ctx.db.get("notes", row._id))!);
 }
