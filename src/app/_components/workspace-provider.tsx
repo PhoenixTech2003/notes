@@ -59,8 +59,8 @@ function UserWorkspace({ user, authenticated, online, children }: { user: User; 
     if (authenticated && online) store.syncNow();
   }, [store, authenticated, online]);
   useEffect(() => {
-    // A phone suspends the tab: writes in flight never answer and Legend does
-    // not retry them, so re-send anything outstanding on the way back in.
+    // A phone suspends the tab: hung writes time out and Legend retries, but
+    // the replica still needs a pull of anything other devices wrote.
     const resume = () => { if (document.visibilityState === "visible") store.syncNow(); };
     document.addEventListener("visibilitychange", resume);
     window.addEventListener("pageshow", resume);
@@ -72,9 +72,9 @@ function UserWorkspace({ user, authenticated, online, children }: { user: User; 
     };
   }, [store]);
   useEffect(() => {
-    // React Strict Mode can mount effects twice; enable again after cleanup.
-    store.folderSync$.isSyncEnabled.set(true);
-    store.noteSync$.isSyncEnabled.set(true);
+    // Activate synced observables so Legend records pending changes from the
+    // first local write. Dispose only gates remote I/O; sync stays enabled so a
+    // last keystroke while unmounting is still queued for retry.
     store.folders$.get(); store.notes$.get(); store.drafts$.get();
     return () => store.dispose();
   }, [store]);

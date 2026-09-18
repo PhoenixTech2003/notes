@@ -24,7 +24,12 @@ beforeEach(() => {
   });
 });
 
+// Persisted state (fake IndexedDB) is module-wide, so each test gets its own
+// namespace; otherwise a test would load records persisted by an earlier one.
+let runCounter = 0;
+
 async function setup() {
+  const runId = ++runCounter;
   /** Every device re-pulls when any device writes, like the syncHead subscription. */
   const serverChanged = new Set<() => void>();
   const t = convexTest(schema, modules);
@@ -57,11 +62,9 @@ async function setup() {
         },
       }),
     } as unknown as ConvexReactClient;
-    const store = createWorkspace(client, name, options);
+    const store = createWorkspace(client, `${name}-run${runId}`, options);
     store.ready$.set(true);
     store.online$.set(true);
-    store.folderSync$.isSyncEnabled.set(true);
-    store.noteSync$.isSyncEnabled.set(true);
     store.folders$.get();
     store.notes$.get();
     store.drafts$.get();
@@ -184,7 +187,7 @@ describe("multi-device sync", () => {
     const second = device("device-2");
     await loaded(second);
 
-    // Created while the store was shutting down: no pending record is kept.
+    // Created while the store was shutting down: Legend still records it as pending.
     second.dispose();
     const folderId = await second.actions.createFolder("Made on device 2", null);
     const noteId = await second.actions.createNote(folderId);
@@ -240,8 +243,8 @@ describe("multi-device sync", () => {
     await loaded(second);
     await vi.waitFor(() => expect(second.notes$[noteId].title.get()).toBe("From device 1"), { timeout: 5000 });
 
-    // Typed as the phone suspends the tab, so Legend never records it as
-    // pending, and the connection is down when the app comes back.
+    // Typed as the phone suspends the tab: remote I/O is gated, the edit stays
+    // pending locally, and the connection is down when the app comes back.
     second.dispose();
     control.hangWrites = true;
     await second.actions.updateNote(noteId, { title: "Typed on the phone", content: "<p>phone</p>" });

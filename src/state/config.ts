@@ -12,4 +12,9 @@ export const syncedConvexPlugin = configureSynced(syncedCrud, {
   retry: { infinite: true, backoff: "exponential", delay: 1000, maxDelay: 30000 },
   debounceSet: 500,
   updatePartial: false,
+  // Merge pulled rows into the local records instead of replacing them all.
+  // Deletions arrive as tombstones, so a full replace is never needed — and a
+  // replace would silently drop records created locally that have not synced
+  // yet. Legend overlays its own pending changes on top of the merge.
+  mode: "assign",
 });
