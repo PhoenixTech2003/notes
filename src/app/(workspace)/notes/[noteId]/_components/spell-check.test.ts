@@ -3,20 +3,23 @@ import { describe, expect, it } from "vitest";
 import { Schema, type Node } from "@tiptap/pm/model";
 import { EditorState, TextSelection } from "@tiptap/pm/state";
 import { history, undo } from "@tiptap/pm/history";
-import dictionary from "dictionary-en";
-import nspell from "nspell";
+import { Dialect, LocalLinter } from "harper.js";
+import { binary } from "harper.js/binary";
 import {
+  checkDocument,
   createSpellCheckPlugin,
-  findMisspellings,
+  harperChecker,
+  ignoreKey,
+  lintAt,
   spellCheckKey,
-  spellingAt,
+  type TextLint,
 } from "./spell-check";
 
-const decoder = new TextDecoder();
-const checker = nspell({
-  aff: decoder.decode(dictionary.aff),
-  dic: decoder.decode(dictionary.dic),
-});
+// The worker linter needs a browser; tests use Harper's in-process one.
+const checker = harperChecker(
+  new LocalLinter({ binary, dialect: Dialect.American }),
+);
+
 const schema = new Schema({
   nodes: {
     doc: { content: "block+" },
@@ -30,20 +33,41 @@ const schema = new Schema({
 const paragraph = (...children: Node[]) =>
   schema.node("paragraph", null, children);
 const doc = (...children: Node[]) => schema.node("doc", null, children);
-const words = (document: Node, ignored = new Set<string>()) =>
-  findMisspellings(document, checker, ignored)
-    .find()
-    .map(({ from, to }) => document.textBetween(from, to));
 
-describe("custom spell check", () => {
-  it("checks English and offers real dictionary corrections", () => {
-    expect(words(doc(paragraph(schema.text("A spelling mistkae."))))).toEqual([
-      "mistkae",
-    ]);
-    expect(checker.suggest("mistkae")).toContain("mistake");
+const findings = async (document: Node, ignored = new Set<string>()) =>
+  (await checkDocument(document, checker, ignored))
+    .find()
+    .map((decoration) => ({
+      text: document.textBetween(decoration.from, decoration.to),
+      ...(decoration.spec.lint as TextLint),
+    }));
+
+describe("spelling and grammar check", () => {
+  it("flags misspellings with real dictionary corrections", async () => {
+    const found = await findings(
+      doc(paragraph(schema.text("A spelling mistkae."))),
+    );
+    const spelling = found.filter((lint) => lint.kind === "spelling");
+    expect(spelling.map((lint) => lint.text)).toEqual(["mistkae"]);
+    expect(
+      spelling[0].suggestions.map((suggestion) => suggestion.text),
+    ).toContain("mistake");
   });
 
-  it("checks whole words across formatting and keeps UTF-16 positions", () => {
+  it("flags grammar problems, not just spelling", async () => {
+    const found = await findings(
+      doc(paragraph(schema.text("This is a example."))),
+    );
+    const grammar = found.filter((lint) => lint.kind === "grammar");
+    expect(grammar.map((lint) => lint.text)).toContain("a");
+    expect(
+      grammar
+        .flatMap((lint) => lint.suggestions)
+        .map((suggestion) => suggestion.text),
+    ).toContain("an");
+  });
+
+  it("checks whole words across formatting and keeps UTF-16 positions", async () => {
     const document = doc(
       paragraph(
         schema.text("😀 mis"),
@@ -51,11 +75,16 @@ describe("custom spell check", () => {
         schema.text(" spelling"),
       ),
     );
-    const [error] = findMisspellings(document, checker, new Set()).find();
-    expect(error.from).toBe(4);
-    expect(document.textBetween(error.from, error.to)).toBe("mistkae");
+    const [error] = (await findings(document)).filter(
+      (lint) => lint.kind === "spelling",
+    );
+    expect(error.text).toBe("mistkae");
+    const decoration = (await checkDocument(document, checker, new Set()))
+      .find()
+      .find((entry) => (entry.spec.lint as TextLint).kind === "spelling")!;
+    expect(decoration.from).toBe(4);
     expect(
-      words(
+      await findings(
         doc(
           paragraph(
             schema.text("spell"),
@@ -66,9 +95,9 @@ describe("custom spell check", () => {
     ).toEqual([]);
   });
 
-  it("skips code, links, URLs, emails and numeric identifiers", () => {
+  it("skips code, links, URLs, emails and numeric identifiers", async () => {
     expect(
-      words(
+      await findings(
         doc(
           schema.node("codeBlock", null, schema.text("mistkae")),
           paragraph(
@@ -82,16 +111,24 @@ describe("custom spell check", () => {
     ).toEqual([]);
   });
 
-  it("supports curly apostrophes and ignores all occurrences", () => {
-    expect(
-      words(
-        doc(paragraph(schema.text("don’t mistkae Mistkae"))),
-        new Set(["mistkae"]),
-      ),
-    ).toEqual([]);
+  it("supports curly apostrophes and ignores all occurrences", async () => {
+    const found = await findings(
+      doc(paragraph(schema.text("don’t mistkae Mistkae"))),
+      new Set(["mistkae"]),
+    );
+    expect(found.filter((lint) => lint.kind === "spelling")).toEqual([]);
   });
 
-  it("maps errors after edits, refuses stale ranges, and clears when disabled", () => {
+  it("ignores a grammar finding by its message and text", async () => {
+    const document = doc(paragraph(schema.text("This is a example.")));
+    const [grammar] = (await findings(document)).filter(
+      (lint) => lint.kind === "grammar",
+    );
+    const remaining = await findings(document, new Set([ignoreKey(grammar)]));
+    expect(remaining.filter((lint) => lint.kind === "grammar")).toEqual([]);
+  });
+
+  it("maps errors after edits, refuses stale ranges, and clears when disabled", async () => {
     let state = EditorState.create({
       schema,
       doc: doc(paragraph(schema.text("mistkae"))),
@@ -100,13 +137,16 @@ describe("custom spell check", () => {
     state = state.apply(state.tr.setMeta(spellCheckKey, { checker }));
     state = state.apply(
       state.tr.setMeta(spellCheckKey, {
-        decorations: findMisspellings(state.doc, checker, new Set()),
+        decorations: await checkDocument(state.doc, checker, new Set()),
       }),
     );
     state = state.apply(state.tr.insertText("A ", 1));
-    expect(spellingAt(state, 4)).toEqual({ from: 3, to: 10, word: "mistkae" });
+    const match = lintAt(state, 4);
+    expect(match?.from).toBe(3);
+    expect(match?.to).toBe(10);
+    expect(match?.lint.problemText).toBe("mistkae");
     state = state.apply(state.tr.insertText("x", 5));
-    expect(spellingAt(state, 4)).toBeNull();
+    expect(lintAt(state, 4)).toBeNull();
     state = state.apply(state.tr.setMeta(spellCheckKey, { enabled: false }));
     expect(spellCheckKey.getState(state)?.decorations.find()).toEqual([]);
   });

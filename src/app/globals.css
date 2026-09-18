@@ -228,6 +228,14 @@
   text-underline-offset: 3px;
 }
 
+.tiptap .grammar-error {
+  text-decoration-line: underline;
+  text-decoration-style: wavy;
+  text-decoration-color: var(--text-blue);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+
 .tiptap h2 {
   font-size: 1.5rem;
   font-weight: 600;

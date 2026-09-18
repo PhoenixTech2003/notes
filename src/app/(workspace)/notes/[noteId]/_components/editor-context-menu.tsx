@@ -33,12 +33,14 @@ import {
   UnderlineIcon,
   UnlinkIcon,
 } from "lucide-react";
-import { Fragment, useMemo, type ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 import {
   ContextMenu,
   ContextMenuCheckboxItem,
   ContextMenuContent,
+  ContextMenuGroup,
   ContextMenuItem,
+  ContextMenuLabel,
   ContextMenuRadioGroup,
   ContextMenuRadioItem,
   ContextMenuSeparator,
@@ -55,7 +57,12 @@ import {
   TEXT_COLOURS,
 } from "./editor-extensions";
 
-import { normalizeWord, spellCheckKey, spellingAt } from "./spell-check";
+import {
+  lintAt,
+  spellCheckKey,
+  type LintSuggestion,
+  type TextLint,
+} from "./spell-check";
 
 type Command = (chain: ChainedCommands) => ChainedCommands;
 
@@ -148,7 +155,7 @@ export function EditorContextMenu({
           const { from, to } = editor.state.selection;
           if (
             at &&
-            (spellingAt(editor.state, at.pos) || at.pos < from || at.pos > to)
+            (lintAt(editor.state, at.pos) || at.pos < from || at.pos > to)
           ) {
             editor.commands.setTextSelection(at.pos);
           }
@@ -173,7 +180,7 @@ function EditorMenuItems({
   const state = useEditorState({
     editor,
     selector: ({ editor: ed }) => ({
-      spelling: spellingAt(ed.state),
+      lint: lintAt(ed.state),
       hasSelection: !ed.state.selection.empty,
       link: ed.isActive("link")
         ? ((ed.getAttributes("link").href as string | undefined) ?? "")
@@ -208,16 +215,21 @@ function EditorMenuItems({
     }),
   });
   const { table, language, link } = state;
-  const misspelling = state.spelling;
-  const misspelledWord = misspelling?.word;
-  const checker = spellCheckKey.getState(editor.state)?.checker;
-  const suggestions = useMemo(
-    () =>
-      misspelledWord && checker
-        ? checker.suggest(normalizeWord(misspelledWord)).slice(0, 5)
-        : [],
-    [checker, misspelledWord],
-  );
+  const finding = state.lint;
+  const suggestions = finding?.lint.suggestions.slice(0, 5) ?? [];
+
+  const applySuggestion = (suggestion: LintSuggestion, expected: TextLint) => {
+    // Read the current range so intervening edits cannot replace stale text.
+    const current = lintAt(editor.state);
+    if (current?.lint.problemText !== expected.problemText) return;
+    const tr = editor.state.tr;
+    if (suggestion.kind === "remove") tr.delete(current.from, current.to);
+    else if (suggestion.kind === "insertAfter")
+      tr.insertText(suggestion.text, current.to, current.to);
+    else tr.insertText(suggestion.text, current.from, current.to);
+    editor.view.dispatch(tr);
+    editor.commands.focus();
+  };
 
   const shortcut = (...keys: string[]) =>
     modifierKey === "⌘"
@@ -237,45 +249,40 @@ function EditorMenuItems({
 
   return (
     <>
-      {misspelling && (
-        <>
+      {finding && (
+        <ContextMenuGroup>
+          <ContextMenuLabel className="max-w-64 text-xs font-normal whitespace-normal text-muted-foreground">
+            {finding.lint.message}
+          </ContextMenuLabel>
           {suggestions.length ? (
             suggestions.map((suggestion) => (
               <ContextMenuItem
-                key={suggestion}
-                onClick={() => {
-                  // Read the current range so intervening edits cannot replace stale text.
-                  const current = spellingAt(editor.state);
-                  if (current?.word !== misspelling.word) return;
-                  editor.view.dispatch(
-                    editor.state.tr.insertText(
-                      suggestion,
-                      current.from,
-                      current.to,
-                    ),
-                  );
-                  editor.commands.focus();
-                }}
+                key={`${suggestion.kind}:${suggestion.text}`}
+                onClick={() => applySuggestion(suggestion, finding.lint)}
               >
-                {suggestion}
+                {suggestion.kind === "remove"
+                  ? "Remove"
+                  : suggestion.kind === "insertAfter"
+                    ? `Insert “${suggestion.text}”`
+                    : suggestion.text}
               </ContextMenuItem>
             ))
           ) : (
-            <ContextMenuItem disabled>No spelling suggestions</ContextMenuItem>
+            <ContextMenuItem disabled>No suggestions</ContextMenuItem>
           )}
           <ContextMenuItem
             onClick={() => {
               editor.view.dispatch(
                 editor.state.tr.setMeta(spellCheckKey, {
-                  ignore: misspelling.word,
+                  ignore: finding.lint,
                 }),
               );
             }}
           >
-            Ignore all
+            {finding.lint.kind === "spelling" ? "Ignore all" : "Ignore"}
           </ContextMenuItem>
           <ContextMenuSeparator />
-        </>
+        </ContextMenuGroup>
       )}
       <ContextMenuItem
         disabled={!state.hasSelection}

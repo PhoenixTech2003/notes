@@ -553,7 +553,7 @@ function EditorSurface({
 
           <div className="ml-auto flex shrink-0 items-center gap-0.5">
             <ToolButton
-              label="Spell check"
+              label="Spelling and grammar"
               active={state.spelling.enabled}
               onClick={() =>
                 editor.view.dispatch(
@@ -819,10 +819,10 @@ function EditorSurface({
         {state.spelling.enabled && (
           <span className="mr-auto" role="status">
             {state.spelling.status === "loading"
-              ? "Loading English spell check…"
+              ? "Loading spelling and grammar check…"
               : state.spelling.status === "error"
-                ? "Spell check unavailable. Reload to retry."
-                : "English (US) spell check · Right-click an underlined word"}
+                ? "Spelling and grammar check unavailable. Reload to retry."
+                : "English (US) spelling & grammar · Right-click underlined text"}
           </span>
         )}
         <span>{pluralize(state.words, "word")}</span>
