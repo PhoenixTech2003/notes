@@ -86,7 +86,7 @@ function PaletteResults({ onClose }: { onClose: () => void }) {
           return (
             <CommandGroup
               key={kind}
-              heading={kind === "folder" ? "Folders" : "Lists"}
+              heading={kind === "folder" ? "Folders" : "Notes"}
             >
               {items.map((item) => {
                 const isFolder = item.kind === "folder";

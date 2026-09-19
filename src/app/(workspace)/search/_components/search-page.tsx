@@ -63,7 +63,7 @@ export function SearchPage() {
                     id={`search-${kind}-heading`}
                     className="mb-2 text-sm font-medium text-muted-foreground"
                   >
-                    {kind === "folder" ? "Folders" : "Lists"}
+                    {kind === "folder" ? "Folders" : "Notes"}
                   </h2>
                   <FolderContents items={group} context="folder" />
                 </section>
