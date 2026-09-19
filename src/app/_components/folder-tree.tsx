@@ -18,7 +18,12 @@ import {
   type UniqueIdentifier,
 } from "@dnd-kit/core";
 import { useValue } from "@legendapp/state/react";
-import { ChevronRightIcon, FileTextIcon, FolderIcon } from "lucide-react";
+import {
+  ChevronRightIcon,
+  FileTextIcon,
+  FolderIcon,
+  FolderOpenIcon,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Collapsible,
@@ -273,7 +278,7 @@ function FolderNode({
             />
           }
         >
-          <FolderIcon />
+          {open ? <FolderOpenIcon /> : <FolderIcon />}
           <span>{folder.name}</span>
         </SidebarMenuButton>
         <CollapsibleTrigger
