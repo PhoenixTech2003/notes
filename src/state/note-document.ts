@@ -20,6 +20,7 @@ export async function openNoteDocument(client: ConvexReactClient, workspace: Wor
   const handle = repo.import<NoteDocument>(saved ?? seed, { docId: documentId });
   let remote = A.load<NoteDocument>(seed);
   let sequence = 0;
+  let projectedSequence = 0;
   let running = false;
   let again = false;
   let stopped = false;
@@ -44,7 +45,7 @@ export async function openNoteDocument(client: ConvexReactClient, workspace: Wor
   }
   const changed = () => {
     status$.pending.set(A.getChanges(remote, handle.doc()!).length > 0);
-    schedule();
+    if (status$.pending.peek()) schedule();
   };
   handle.on("change", changed);
   const stopObserving = observe(() => {
@@ -68,7 +69,7 @@ export async function openNoteDocument(client: ConvexReactClient, workspace: Wor
     const note = workspace.notes$[noteId].peek();
     if (!note?.remoteId || note.deleted) return;
     running = true;
-    status$.saving.set(true);
+    if (status$.pending.peek() && (autosave$.peek() || manualSave)) status$.saving.set(true);
     try {
       const remoteId = note.remoteId as Id<"notes">;
       // Always pull before sending; only operations absent from the server are uploaded.
@@ -76,6 +77,7 @@ export async function openNoteDocument(client: ConvexReactClient, workspace: Wor
         const rows = await request(client.query(api.note.queries.contentChanges, { noteId: remoteId, after: sequence }));
         if (stopped) return;
         if (!rows.length) break;
+        status$.saving.set(true);
         remote = A.applyChanges(remote, rows.map(row => new Uint8Array(row.data)))[0];
         handle.update(local => A.merge(local, A.clone(remote)));
         sequence = rows[rows.length - 1].sequence;
@@ -92,11 +94,12 @@ export async function openNoteDocument(client: ConvexReactClient, workspace: Wor
         manualSave = false;
       }
       status$.pending.set(A.getChanges(remote, handle.doc()!).length > 0);
-      if (!again && sequence && options.render) {
+      if (!again && sequence > projectedSequence && options.render) {
         const updated = await request(client.mutation(api.note.mutations.projectContent, {
           noteId: remoteId, sequence, html: options.render(remote),
         }));
         if (!updated) again = true;
+        else projectedSequence = sequence;
       }
       if (workspace.errors$[noteId].peek() === status$.error.peek()) workspace.errors$[noteId].delete();
       status$.error.set("");
@@ -106,7 +109,9 @@ export async function openNoteDocument(client: ConvexReactClient, workspace: Wor
       if (!(error instanceof ConvexError)) again = true;
     } finally {
       running = false;
-      status$.saving.set(false);
+      // Confirmation/projection are part of the same save, including the
+      // scheduled gap between passes. Idle subscription checks stay quiet.
+      if (!again || status$.error.peek() || !workspace.ready$.peek()) status$.saving.set(false);
       if (again && !stopped) { again = false; clearTimeout(timer); timer = setTimeout(() => void sync(), 1500); }
     }
   }
@@ -124,6 +129,7 @@ export async function openNoteDocument(client: ConvexReactClient, workspace: Wor
       stopObserving();
       stopAutosave();
       stopStatus();
+      workspace.editorPending$[noteId].delete();
       handle.off("change", changed);
       await repo.flush([documentId]);
       await repo.shutdown();

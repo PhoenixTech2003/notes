@@ -8,7 +8,7 @@ import "fake-indexeddb/auto";
 import { convexTest } from "convex-test";
 import betterAuth from "@convex-dev/better-auth/test";
 import type { ConvexReactClient } from "convex/react";
-import { when } from "@legendapp/state";
+import { observe, when } from "@legendapp/state";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { components } from "../../convex/_generated/api";
 import schema from "../../convex/schema";
@@ -95,6 +95,35 @@ async function serverCounts(t: Awaited<ReturnType<typeof setup>>["t"]) {
 }
 
 describe("two devices online at the same time", () => {
+  test("workspace status settles after create, rename, move and delete", async () => {
+    const { device } = await setup();
+    const store = device("status");
+    await loaded(store);
+    let pending = false;
+    const stop = observe(() => { pending = store.inFlight$.get() > 0 || store.unsynced$.get(); });
+    try {
+      const folderId = await store.actions.createFolder("Folder", null);
+      const noteId = await store.actions.createNote(folderId);
+      await vi.waitFor(() => expect(store.notes$[noteId].remoteId.get()).toBeTruthy());
+      await vi.waitFor(() => expect(pending).toBe(false), { timeout: 5000 });
+      const destination = await store.actions.createFolder("Destination", null);
+      await vi.waitFor(() => expect(store.folders$[destination].remoteId.get()).toBeTruthy());
+      await vi.waitFor(() => expect(pending).toBe(false));
+      for (const edit of [
+        () => store.actions.renameFolder(folderId, "Renamed"),
+        () => store.actions.updateNote(noteId, { title: "Renamed note" }),
+        () => store.actions.moveNote(noteId, destination),
+        () => store.actions.moveFolder(folderId, destination),
+        () => store.actions.deleteNote(noteId),
+        () => store.actions.deleteFolder(folderId),
+      ]) {
+        await edit();
+        await vi.waitFor(() => expect(pending).toBe(true));
+        await vi.waitFor(() => expect(pending).toBe(false), { timeout: 5000 });
+      }
+    } finally { stop(); store.dispose(); }
+  }, 20000);
+
   test("creations on one device do not duplicate on the server or the other device", async () => {
     const { t, device } = await setup();
     const first = device("device-1");

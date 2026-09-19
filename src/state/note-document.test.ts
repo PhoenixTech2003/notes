@@ -3,7 +3,7 @@ import "fake-indexeddb/auto";
 import { convexTest } from "convex-test";
 import betterAuth from "@convex-dev/better-auth/test";
 import type { ConvexReactClient } from "convex/react";
-import { when } from "@legendapp/state";
+import { observe, when } from "@legendapp/state";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { components } from "../../convex/_generated/api";
 import * as A from "@automerge/automerge";
@@ -86,7 +86,7 @@ const sessions: NoteDocumentSession[] = [];
 afterEach(async () => { await Promise.all(sessions.splice(0).map(session => session.close())); });
 const seed = A.save(A.change(A.init<{ body: string }>({ actor: "00000000000000000000000000000000" }), { time: 0 }, d => { d.body = "Hello world"; }));
 async function editor(env: Awaited<ReturnType<typeof setup>>, store: Workspace, noteId: string) {
-  const session = await openNoteDocument(env.clients.get(store)!, store, noteId, seed, { timeoutMs: 200 });
+  const session = await openNoteDocument(env.clients.get(store)!, store, noteId, seed, { timeoutMs: 200, render: doc => `<p>${doc.body}</p>` });
   sessions.push(session);
   return session;
 }
@@ -104,6 +104,21 @@ async function pair() {
   return { env, first, second, a, b, noteId };
 }
 describe("Automerge note sync", () => {
+  test("shows one continuous sync cycle and stays settled after an edit", async () => {
+    const { a } = await pair();
+    await new Promise(resolve => setTimeout(resolve, 2500));
+    const states: boolean[] = [];
+    const stop = observe(() => {
+      const busy = a.status$.pending.get() || a.status$.saving.get();
+      if (states.at(-1) !== busy) states.push(busy);
+    });
+    try {
+      a.handle.change(d => A.splice(d, ["body"], 0, 0, "Edited "));
+      await new Promise(resolve => setTimeout(resolve, 5000));
+      expect(states).toEqual([false, true, false]);
+    } finally { stop(); }
+  }, 15000);
+
   test("merges edits made independently offline", async () => {
     const { first, second, a, b } = await pair();
     first.ready$.set(false); second.ready$.set(false);

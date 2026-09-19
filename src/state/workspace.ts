@@ -1,4 +1,4 @@
-import { batch, observable, syncState, when, type Observable } from "@legendapp/state";
+import { observable, syncState, when, type Observable } from "@legendapp/state";
 import type { ConvexReactClient } from "convex/react";
 import { ConvexError } from "convex/values";
 import type { FunctionReference, FunctionReturnType } from "convex/server";
@@ -193,10 +193,6 @@ export function createWorkspace(client: ConvexReactClient, userId: string, optio
   const draftSync$ = syncState(drafts$);
   const folderSync$ = syncState(folders$);
   const noteSync$ = syncState(notes$);
-  /** Re-sends a record by giving it a new write ID, which Legend saves like any local edit. */
-  const bumpWriteId = (records$: typeof folders$ | typeof notes$, id: string) => {
-    records$[id].writeId.set(crypto.randomUUID());
-  };
   /** True while Legend still has changes that have not reached the server. */
   const unsynced$ = observable(() => {
     folders$.get();
@@ -236,13 +232,14 @@ export function createWorkspace(client: ConvexReactClient, userId: string, optio
   function patchFolder(id: string, changes: Partial<Pick<Folder, "name" | "parentId" | "deleted">>) {
     folder(id);
     intend(id, changes);
-    batch(() => folders$[id].assign({ ...changes, writeId: crypto.randomUUID() }));
+    // One record change lets syncedCrud acknowledge all fields together.
+    folders$[id].set({ ...folders$[id].peek(), ...changes, writeId: crypto.randomUUID() });
   }
   function patchNote(id: string, changes: Partial<Pick<Note, "title" | "folderId" | "deleted">>) {
     note(id);
     if (changes.title !== undefined && changes.title.length > 200) throw new Error("Titles must be 200 characters or fewer");
     intend(id, changes);
-    batch(() => notes$[id].assign({ ...changes, writeId: crypto.randomUUID() }));
+    notes$[id].set({ ...notes$[id].peek(), ...changes, writeId: crypto.randomUUID() });
   }
   const actions = {
     async createFolder(name: string, parentId: string | null) {
@@ -294,8 +291,8 @@ export function createWorkspace(client: ConvexReactClient, userId: string, optio
       const failed = Object.keys(errors$.peek());
       errors$.set({});
       for (const id of failed) {
-        if (notes$[id].peek()) bumpWriteId(notes$, id);
-        else if (folders$[id].peek()) bumpWriteId(folders$, id);
+        if (notes$[id].peek()) notes$[id].set({ ...notes$[id].peek(), writeId: crypto.randomUUID() });
+        else if (folders$[id].peek()) folders$[id].set({ ...folders$[id].peek(), writeId: crypto.randomUUID() });
       }
       void folderSync$.sync(); void noteSync$.sync();
     },
