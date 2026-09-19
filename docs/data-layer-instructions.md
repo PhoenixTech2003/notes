@@ -28,7 +28,8 @@ convex/
 ## Local-first workspace data
 
 - Folders and notes are local-first. The browser reads and writes Legend State replicas in `src/state/`, which persist to IndexedDB and sync through `convex/global/`: `syncHead`, `syncFolders`, `syncNotes`, `syncFolderWrite` and `syncNoteWrite`. Do not add page queries that read folders or notes; derive views from the replicas instead.
-- Sync writes are idempotent full-record upserts keyed by client UUIDs. Every change to a folder or note row must bump `updatedAt`, because replicas pull rows changed since their last sync.
+- Metadata writes send only explicitly edited fields, backed by persisted field intents in `src/state/workspace.ts`. `syncReceipts` deduplicates retries even after later operations have succeeded. Every visible metadata change must bump `updatedAt`, because replicas pull rows changed since their last sync.
+- Note bodies belong to Automerge, not Legend metadata writes. `src/state/note-document.ts` persists editor history in IndexedDB and syncs immutable changes through `convex/note/`. Derived HTML/excerpts/search text are published only for the matching server content sequence. Preserve the original HTML seed and saved drafts when upgrading existing notes.
 - Delete by tombstoning (`deleting` on folders, `deleted` on notes), never by removing the row; otherwise other devices miss the deletion and delayed writes can resurrect it.
 - Keep online-only features (auth, image uploads) as regular Convex functions.
 

@@ -14,7 +14,9 @@ export function editorAdapter(schema: Schema) {
     if (name !== "doc" && name !== "text") {
       spec.nodes[name].automerge = {
         block: name,
-        isEmbed: schema.nodes[name].isLeaf,
+        // Only inline atoms belong inside the current text block. Block
+        // images/rules must close the preceding paragraph first.
+        isEmbed: schema.nodes[name].isLeaf && schema.nodes[name].isInline,
         attrParsers: {
           fromProsemirror: node => Object.fromEntries(Object.entries(node.attrs)
             .filter(([key]) => !["isAmgBlock", "unknownAttrs", "unknownBlock"].includes(key))
@@ -89,4 +91,12 @@ export function renderDocument(adapter: SchemaAdapter, doc: A.Doc<NoteDocument>)
   const element = document.createElement("div");
   element.append(DOMSerializer.fromSchema(adapter.schema).serializeFragment(node.content));
   return element.innerHTML;
+}
+
+/** Upgrade a saved pre-Automerge draft as edits, never as a replacement history. */
+export function importDraft(handle: DocHandle<NoteDocument>, adapter: SchemaAdapter, html: string) {
+  const element = document.createElement("div");
+  element.innerHTML = html;
+  const node = DOMParser.fromSchema(adapter.schema).parse(element);
+  handle.change(draft => A.updateSpans(draft, ["body"], pmNodeToSpans(adapter, node)));
 }

@@ -114,6 +114,7 @@ export async function openNoteDocument(client: ConvexReactClient, workspace: Wor
   changed();
   const session = {
     handle, status$, autosave$,
+    persist() { return repo.flush([documentId]); },
     save() { manualSave = true; schedule(); },
     async close() {
       if (stopped) return;

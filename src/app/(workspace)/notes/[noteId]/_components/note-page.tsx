@@ -47,11 +47,18 @@ function OpenNote({ noteId }: { noteId: string }) {
     if (!cache) { cache = new Map(); documents.set(store, cache); }
     let pending = cache.get(noteId);
     if (!pending) {
-      pending = Promise.all([import("@/state/note-document"), import("./automerge-editor")]).then(async ([{ openNoteDocument }, { editorAdapter, initialDocument, renderDocument }]) => {
+      pending = Promise.all([import("@/state/note-document"), import("./automerge-editor")]).then(async ([{ openNoteDocument }, { editorAdapter, initialDocument, renderDocument, importDraft }]) => {
         const adapter = editorAdapter(getSchema(editorExtensions));
         const seed = initialDocument(adapter, store.notes$[noteId].peek().content);
         const session = await openNoteDocument(client, store, noteId, seed, { render: doc => renderDocument(adapter, doc) });
         session.autosave$.set(isAutosaveEnabled());
+        const draft = store.drafts$[noteId].peek();
+        if (draft?.content !== undefined) {
+          // Keep the old draft until its editor history is durably on disk.
+          importDraft(session.handle, adapter, draft.content);
+          await session.persist();
+          store.drafts$[noteId].set({ id: noteId, title: draft.title });
+        }
         return session;
       });
       cache.set(noteId, pending);

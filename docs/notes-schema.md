@@ -1,42 +1,46 @@
 # Notes data flow
 
-Convex is the source of truth. Better Auth owns users and sessions; application
-ownership uses the authenticated component user's ID, never an ID supplied by a caller.
+Better Auth owns users and sessions. Application ownership uses the authenticated
+component user's ID, never an ID supplied by a caller. Convex enforces ownership,
+folder ancestry, nesting limits and deletion rules.
 
-- `folders`: owner, parent, name, update timestamp, and deletion state. Nesting is limited to 32 levels.
-- `notes`: owner, folder, title, short excerpt, update timestamp, and revision. List reads never load note bodies.
-- `noteContents`: one HTML body and indexed search text per note.
-- `attachments`: note-to-storage references. Image bytes live in Convex storage rather than base64 HTML.
+## Workspace metadata
 
-Every query and mutation verifies ownership and the ancestor chain. Creating inside
-an inaccessible or deleting folder is rejected. Folder deletion hides the subtree
-immediately and removes its folders, bodies, and attachments in bounded scheduled jobs.
-Images are uploaded through an authenticated action; only an internal mutation can attach stored files.
+Legend State persists folders and note metadata in IndexedDB and pulls changed
+records through `convex/global/`. Metadata actions persist explicit field intents
+before changing the replica. A rename writes only the name or title; a move writes
+only the parent or folder. Independent changes therefore survive concurrent sync.
+Competing changes to the same field use the last accepted operation. Durable
+`syncReceipts` prevent delayed retries from replaying an older operation.
 
-## Rendering and caching
+Folders and notes retain deletion tombstones so delayed writes cannot resurrect
+removed items. Bodies, editor changes and attachments are cleaned up in bounded
+scheduled jobs. Image uploads remain online-only, with a 5 MB limit.
 
-Next.js Cache Components is enabled. Authenticated server reads use `use cache: private`
-with 30-second client staleness and a per-user workspace tag. Session data and bearer
-tokens are excluded from shared server cache keys. Server actions invalidate the tag
-after successful writes. Runtime authentication is behind Suspense boundaries.
+## Editor content
 
-Home loads at most 10 recent records of each kind and returns the newest 10 visible
-items. Folder pages load 30 child folders and 30 note summaries at a time, using
-independent cursors parsed by nuqs. Search is indexed on the server and returns at
-most 20 matches of each kind. Search typing is debounced and refreshes server results.
-The sidebar subscribes only to root folders and the folder and note summaries in expanded branches, with pagination. The command palette loads recent items when opened and debounces server searches, displaying matches directly in the dialog.
+`src/state/note-document.ts` owns an Automerge document per note, persisted through
+Automerge Repo's IndexedDB adapter. The Tiptap binding records rich-text operations;
+Legend never writes a complete editor body back over another device's version.
+`noteChanges` stores immutable binary changes, deduplicated by a server-computed
+hash and read in bounded sequence batches. Repeated submissions after a timeout
+are safe. Documents opened in the workspace keep syncing when navigating away.
 
-Only an opened note loads its HTML. Saves are debounced, serialized, and guarded by
-an expected revision to reject concurrent overwrites. Save failures remain visible
-and pause automatic retries. The Save button retries explicitly. In-app links wait
-for pending saves; browser unload warns while writes remain pending.
+Existing HTML seeds a deterministic initial history. `noteContents.initialContent`
+preserves that seed when derived HTML is first published. Saved HTML drafts are
+imported as edits and are cleared only after the Automerge history is persisted
+locally. Block images, horizontal rules and video blocks must be represented as
+blocks; only inline atoms use the Automerge embed mapping.
 
-HTML content is limited to 350 KB; images use separate storage with a 5 MB limit.
-The editor parses stored HTML through its configured Tiptap schema.
+`noteContents.content`, search text and excerpts are derived views, updated only
+when their sequence matches the current editor history. The projection is limited
+to 350 KB. Editor changes persist locally with autosave disabled; Save publishes
+pending changes. Network failures retry, while permission, deletion and validation
+failures remain visible.
 
 ## Verification
 
 Run `pnpm exec vitest run`, `pnpm exec tsc --noEmit`, `pnpm lint`, and `pnpm build`.
-The Convex tests register the real Better Auth component with two separate users and
-exercise persistence, indexed search, isolation, independent pagination, revision
-conflicts, recursive deletion, image storage, and attachment cleanup.
+Tests cover metadata retries, independent field changes, ownership, tombstones,
+offline editor merging, lost acknowledgements, reopening, manual Save, rich-text
+schema round trips and opening/editing existing HTML in the actual Tiptap editor.

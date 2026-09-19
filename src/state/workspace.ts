@@ -187,7 +187,7 @@ export function createWorkspace(client: ConvexReactClient, userId: string, optio
       return { ...saved, writeId: record.writeId ?? saved.writeId };
     }).catch(rejectPermanently(record.id, params));
   }
-  const drafts$ = observable(synced<Record<string, { id: string; title: string }>>({
+  const drafts$ = observable(synced<Record<string, { id: string; title: string; content?: string; revision?: number }>>({
     initial: {}, persist: { name: "noteContents", plugin: persistence, indexedDB: { prefixID: userId } },
   }));
   const draftSync$ = syncState(drafts$);
