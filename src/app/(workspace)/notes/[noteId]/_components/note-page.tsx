@@ -8,14 +8,21 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { isAutosaveEnabled, setAutosaveEnabled, useAutosave } from "@/hooks/use-autosave";
+import dynamic from "next/dynamic";
 import { useWorkspace } from "../../../../_components/workspace-provider";
 import { WorkspaceHeader } from "../../../../_components/workspace-header";
 import { ItemNotFound } from "../../../../_components/item-not-found";
-import { NoteEditor } from "./note-editor";
 import { NoteEditorSkeleton } from "./note-skeleton";
 import { editorExtensions } from "./editor-extensions";
 import type { NoteDocumentSession } from "@/state/note-document";
 import type { Workspace } from "@/state/workspace";
+
+// Automerge ships WASM that only runs in the browser, so the editor (and the
+// modules loaded in OpenNote) must stay out of the server prerender bundle.
+const NoteEditor = dynamic(
+  () => import("./note-editor").then((mod) => mod.NoteEditor),
+  { ssr: false, loading: () => <NoteEditorSkeleton /> },
+);
 
 const documents = new WeakMap<Workspace, Map<string, Promise<NoteDocumentSession>>>();
 
