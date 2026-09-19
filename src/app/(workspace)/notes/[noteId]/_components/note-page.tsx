@@ -1,5 +1,8 @@
 "use client";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
+import { useConvex } from "convex/react";
+import { getSchema } from "@tiptap/core";
+import { XIcon } from "lucide-react";
 import { useValue } from "@legendapp/state/react";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -9,57 +12,88 @@ import { useWorkspace } from "../../../../_components/workspace-provider";
 import { WorkspaceHeader } from "../../../../_components/workspace-header";
 import { ItemNotFound } from "../../../../_components/item-not-found";
 import { NoteEditor } from "./note-editor";
+import { NoteEditorSkeleton } from "./note-skeleton";
+import { editorExtensions } from "./editor-extensions";
+import type { NoteDocumentSession } from "@/state/note-document";
+import type { Workspace } from "@/state/workspace";
+
+const documents = new WeakMap<Workspace, Map<string, Promise<NoteDocumentSession>>>();
 
 export function NotePage({ noteId }: { noteId: string }) {
-  const { store, updateNote, keepLocalNote } = useWorkspace();
+  const { store } = useWorkspace();
+  const note = useValue(store.notes$[noteId]);
+  const loaded = useValue(store.noteSync$.isLoaded);
+  const trail = useValue(() => note ? store.getTrail(note.folderId) : []);
+  const online = useValue(store.online$);
+  if (!note || note.deleted || !trail.length) return loaded ? <ItemNotFound kind="note" /> : <p className="p-6" role="status">{online ? "Downloading note…" : "This note is not available on this device yet."}</p>;
+  return <OpenNote key={noteId} noteId={noteId} />;
+}
+
+function OpenNote({ noteId }: { noteId: string }) {
+  const { store } = useWorkspace();
+  const client = useConvex();
+  const [session, setSession] = useState<NoteDocumentSession>();
+  const [error, setError] = useState("");
+  useEffect(() => {
+    let active = true;
+    let cache = documents.get(store);
+    if (!cache) { cache = new Map(); documents.set(store, cache); }
+    let pending = cache.get(noteId);
+    if (!pending) {
+      pending = Promise.all([import("@/state/note-document"), import("./automerge-editor")]).then(async ([{ openNoteDocument }, { editorAdapter, initialDocument, renderDocument }]) => {
+        const adapter = editorAdapter(getSchema(editorExtensions));
+        const seed = initialDocument(adapter, store.notes$[noteId].peek().content);
+        const session = await openNoteDocument(client, store, noteId, seed, { render: doc => renderDocument(adapter, doc) });
+        session.autosave$.set(isAutosaveEnabled());
+        return session;
+      });
+      cache.set(noteId, pending);
+      pending.catch(() => cache.delete(noteId));
+    }
+    pending.then(value => { if (active) setSession(value); }, cause => { if (active) setError(String(cause)); });
+    return () => { active = false; };
+  }, [client, store, noteId]);
+  if (error) return <p role="alert" className="p-6 text-destructive">{error}</p>;
+  return session ? <LoadedNote noteId={noteId} session={session} /> : <NoteEditorSkeleton />;
+}
+
+function LoadedNote({ noteId, session }: { noteId: string; session: NoteDocumentSession }) {
+  const { store, updateNote } = useWorkspace();
   const autosave = useAutosave();
   const note = useValue(store.notes$[noteId]);
   const draft = useValue(store.drafts$[noteId]);
-  const trail = useValue(() => note ? store.getTrail(note.folderId) : []);
-  const error = useValue(store.errors$[noteId]);
-  const conflicted = useValue(() => store.conflicts$[noteId].get() !== undefined);
+  const trail = useValue(() => store.getTrail(note.folderId));
+  const metadataError = useValue(store.errors$[noteId]);
+  const editorStatus = useValue(session.status$);
+  const error = metadataError || editorStatus.error;
+  const [dismissed, setDismissed] = useState("");
+  const shownError = error && dismissed !== error ? error : "";
   const pending = useValue(() => store.inFlight$.get() > 0 || store.unsynced$.get());
   const online = useValue(store.online$);
-  const loaded = useValue(store.noteSync$.isLoaded);
-  const title = draft?.title ?? note?.title ?? "";
-  const content = draft?.content ?? note?.content ?? "";
+  const title = draft?.title ?? note.title;
   useEffect(() => {
-    if (autosave && draft) {
-      // A manual draft is based on the revision at which editing started.
-      if (note && draft.revision !== note.revision) {
-        store.errors$[noteId].set("This note changed while your draft was open. Your draft is kept on this device.");
-        return;
-      }
-      void updateNote(noteId, { title: draft.title, content: draft.content }).then(() => store.drafts$[noteId].delete(), cause => store.errors$[noteId].set(String(cause)));
-    }
-  }, [autosave, draft, note, noteId, store, updateNote]);
-  if (!note || note.deleted || !trail.length) return loaded ? <ItemNotFound kind="note" /> : <p className="p-6" role="status">{online ? "Downloading note…" : "This note is not available on this device yet."}</p>;
-  function changed(changes: { title?: string; content?: string }) {
-    if (isAutosaveEnabled()) {
-      void updateNote(noteId, changes).catch(cause => store.errors$[noteId].set(String(cause)));
-    } else {
-      store.drafts$[noteId].set({ id: noteId, title, content, revision: draft?.revision ?? note.revision, ...changes });
-    }
+    session.autosave$.set(autosave);
+    if (autosave && draft) void updateNote(noteId, { title: draft.title }).then(() => store.drafts$[noteId].delete());
+  }, [autosave, draft, noteId, store, updateNote, session]);
+  function changed(title: string) {
+    if (isAutosaveEnabled()) void updateNote(noteId, { title }).catch(cause => store.errors$[noteId].set(String(cause)));
+    else store.drafts$[noteId].set({ id: noteId, title });
   }
   async function save() {
-    if (!draft) { store.retry(); return; }
-    if (draft.revision !== note.revision) {
-      store.errors$[noteId].set("This note changed while your draft was open. Copy your draft before resolving the conflict.");
-      return;
-    }
-    await updateNote(noteId, { title: draft.title, content: draft.content });
-    store.drafts$[noteId].delete();
+    if (draft) { await updateNote(noteId, { title: draft.title }); store.drafts$[noteId].delete(); }
+    session.save();
+    store.retry();
   }
   return <>
     <WorkspaceHeader trail={trail} current={title || "Untitled"}>
       <Label className="mr-3 gap-2 text-xs" htmlFor="note-autosave">Autosave<Switch id="note-autosave" size="sm" checked={autosave} onCheckedChange={setAutosaveEnabled} /></Label>
-      <span role="status" className="text-xs text-muted-foreground">{error ? "Sync needs attention" : draft ? "Draft saved on this device" : !online ? "Saved on this device" : pending ? "Saved locally · syncing…" : "Synced"}</span>
+      <span role="status" className="text-xs text-muted-foreground">{error ? "Sync needs attention" : draft || (!autosave && editorStatus.pending) ? "Draft saved on this device" : !online ? "Saved on this device" : pending || editorStatus.pending || editorStatus.saving ? "Saved locally · syncing…" : "Synced"}</span>
       <Button variant="ghost" size="sm" onClick={() => void save().catch(cause => store.errors$[noteId].set(String(cause)))}>Save</Button>
     </WorkspaceHeader>
-    {error && <div role="alert" className="flex items-center gap-3 px-6 py-2 text-sm text-destructive">
-      <p>{error}</p>
-      {conflicted && <Button variant="outline" size="sm" onClick={() => keepLocalNote(noteId)}>Keep my version</Button>}
+    {shownError && <div role="alert" className="flex items-center gap-3 px-6 py-2 text-sm text-destructive">
+      <p>{shownError}</p>
+      <Button variant="ghost" size="icon-sm" className="ml-auto" aria-label="Dismiss message" onClick={() => setDismissed(error)}><XIcon /></Button>
     </div>}
-    <NoteEditor remoteNoteId={note.remoteId} title={title} content={content} onTitleChange={title => changed({ title })} onContentChange={content => changed({ content })} />
+    <NoteEditor remoteNoteId={note.remoteId} title={title} documentHandle={session.handle} onTitleChange={changed} />
   </>;
 }

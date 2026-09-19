@@ -15,6 +15,7 @@ export default defineSchema({
     noteId: v.id("notes"),
     ownerId: v.string(),
     content: v.string(),
+    initialContent: v.optional(v.string()),
     searchText: v.string(),
   })
     .index("by_noteId", ["noteId"])
@@ -22,6 +23,12 @@ export default defineSchema({
       searchField: "searchText",
       filterFields: ["ownerId"],
     }),
+  syncReceipts: defineTable({ ownerId: v.string(), writeId: v.string() })
+    .index("by_ownerId_and_writeId", ["ownerId", "writeId"]),
+  noteChanges: defineTable({
+    noteId: v.id("notes"), hash: v.string(), sequence: v.number(), data: v.bytes(),
+  }).index("by_noteId_and_hash", ["noteId", "hash"])
+    .index("by_noteId_and_sequence", ["noteId", "sequence"]),
   attachments: defineTable({
     noteId: v.id("notes"),
     storageId: v.id("_storage"),

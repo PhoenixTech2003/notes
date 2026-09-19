@@ -16,3 +16,20 @@ export const image = query({
     return ctx.storage.getUrl(attachment.storageId);
   },
 });
+
+// Editor history has its own transport; metadata replicas never write it.
+export const contentHead = query({
+  args: { noteId: v.id("notes") },
+  returns: v.number(),
+  handler: async (ctx, { noteId }) => (await ownedNote(ctx, await owner(ctx), noteId)).contentVersion ?? 0,
+});
+export const contentChanges = query({
+  args: { noteId: v.id("notes"), after: v.number() },
+  returns: v.array(v.object({ hash: v.string(), sequence: v.number(), data: v.bytes() })),
+  handler: async (ctx, { noteId, after }) => {
+    await ownedNote(ctx, await owner(ctx), noteId);
+    const rows = await ctx.db.query("noteChanges")
+      .withIndex("by_noteId_and_sequence", q => q.eq("noteId", noteId).gt("sequence", after)).take(16);
+    return rows.map(({ hash, sequence, data }) => ({ hash, sequence, data }));
+  },
+});

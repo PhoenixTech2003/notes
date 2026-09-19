@@ -104,7 +104,7 @@ describe("two devices online at the same time", () => {
 
     const folderId = await first.actions.createFolder("Shared", null);
     const noteId = await first.actions.createNote(folderId);
-    await first.actions.updateNote(noteId, { title: "Note", content: "<p>one</p>" });
+    await first.actions.updateNote(noteId, { title: "Note" });
 
     await vi.waitFor(() => expect(second.notes$[noteId].title.get()).toBe("Note"), { timeout: 10000 });
     await sleep(1500);
@@ -129,7 +129,7 @@ describe("two devices online at the same time", () => {
     const noteId = await first.actions.createNote(folderId);
     await vi.waitFor(() => expect(second.notes$[noteId].get()).toBeTruthy(), { timeout: 10000 });
 
-    await second.actions.updateNote(noteId, { title: "From B", content: "<p>b</p>" });
+    await second.actions.updateNote(noteId, { title: "From B" });
     const otherFolder = await second.actions.createFolder("From B", null);
     const otherNote = await second.actions.createNote(otherFolder);
     await first.actions.renameFolder(folderId, "Renamed on A");
@@ -160,12 +160,12 @@ describe("two devices online at the same time", () => {
 
     const folderId = await first.actions.createFolder("Shared", null);
     const noteId = await first.actions.createNote(folderId);
-    await first.actions.updateNote(noteId, { title: "From device 1", content: "<p>one</p>" });
+    await first.actions.updateNote(noteId, { title: "From device 1" });
     await vi.waitFor(() => expect(second.notes$[noteId].title.get()).toBe("From device 1"), { timeout: 10000 });
 
     // Typed while the tab was closing: remote I/O is gated, Legend still queues the change.
     second.dispose();
-    await second.actions.updateNote(noteId, { title: "Typed offline", content: "<p>offline</p>" });
+    await second.actions.updateNote(noteId, { title: "Typed offline" });
     await sleep(800);
 
     // On reload the first write times out; Legend retries until the socket answers.
@@ -199,7 +199,7 @@ describe("two devices online at the same time", () => {
     first.online$.set(false);
     const folderId = await first.actions.createFolder("Offline folder", null);
     const noteId = await first.actions.createNote(folderId);
-    await first.actions.updateNote(noteId, { title: "Offline note", content: "<p>x</p>" });
+    await first.actions.updateNote(noteId, { title: "Offline note" });
     await sleep(800);
     first.ready$.set(true);
     first.online$.set(true);

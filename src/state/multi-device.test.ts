@@ -83,7 +83,7 @@ describe("multi-device sync", () => {
     await loaded(first);
     const folderId = await first.actions.createFolder("Shared", null);
     const noteId = await first.actions.createNote(folderId);
-    await first.actions.updateNote(noteId, { title: "From device 1", content: "<p>one</p>" });
+    await first.actions.updateNote(noteId, { title: "From device 1" });
     await vi.waitFor(
       async () => expect((await t.run(ctx => ctx.db.query("notes").collect())).length).toBe(1),
       { timeout: 5000 },
@@ -93,7 +93,7 @@ describe("multi-device sync", () => {
     await loaded(second);
     await vi.waitFor(() => expect(second.notes$[noteId].title.get()).toBe("From device 1"), { timeout: 5000 });
 
-    await second.actions.updateNote(noteId, { title: "From device 2", content: "<p>two</p>" });
+    await second.actions.updateNote(noteId, { title: "From device 2" });
     await vi.waitFor(async () => {
       const [note] = await t.run(ctx => ctx.db.query("notes").collect());
       expect(note.title).toBe("From device 2");
@@ -107,7 +107,7 @@ describe("multi-device sync", () => {
     await loaded(first);
     const folderId = await first.actions.createFolder("Shared", null);
     const noteId = await first.actions.createNote(folderId);
-    await first.actions.updateNote(noteId, { title: "From device 1", content: "<p>one</p>" });
+    await first.actions.updateNote(noteId, { title: "From device 1" });
     await vi.waitFor(async () => expect((await t.run(ctx => ctx.db.query("notes").collect())).length).toBe(1), { timeout: 5000 });
 
     const second = device("device-2");
@@ -118,7 +118,7 @@ describe("multi-device sync", () => {
     // Same device, new session: local data and sync metadata come from storage.
     const reloaded = device("device-2");
     await loaded(reloaded);
-    await reloaded.actions.updateNote(noteId, { title: "After reload", content: "<p>two</p>" });
+    await reloaded.actions.updateNote(noteId, { title: "After reload" });
     await vi.waitFor(async () => {
       const [note] = await t.run(ctx => ctx.db.query("notes").collect());
       expect(note.title).toBe("After reload");
@@ -131,7 +131,7 @@ describe("multi-device sync", () => {
     await loaded(first);
     const folderId = await first.actions.createFolder("Shared", null);
     const noteId = await first.actions.createNote(folderId);
-    await first.actions.updateNote(noteId, { title: "From device 1", content: "<p>one</p>" });
+    await first.actions.updateNote(noteId, { title: "From device 1" });
     await vi.waitFor(async () => expect((await t.run(ctx => ctx.db.query("notes").collect())).length).toBe(1), { timeout: 5000 });
 
     const second = device("device-2");
@@ -140,7 +140,7 @@ describe("multi-device sync", () => {
 
     second.ready$.set(false);
     second.online$.set(false);
-    await second.actions.updateNote(noteId, { title: "Written offline", content: "<p>offline</p>" });
+    await second.actions.updateNote(noteId, { title: "Written offline" });
     await new Promise(resolve => setTimeout(resolve, 800));
     second.ready$.set(true);
     second.online$.set(true);
@@ -156,7 +156,7 @@ describe("multi-device sync", () => {
     await loaded(first);
     const folderId = await first.actions.createFolder("Shared", null);
     const noteId = await first.actions.createNote(folderId);
-    await first.actions.updateNote(noteId, { title: "From device 1", content: "<p>one</p>" });
+    await first.actions.updateNote(noteId, { title: "From device 1" });
     await vi.waitFor(async () => expect((await t.run(ctx => ctx.db.query("notes").collect())).length).toBe(1), { timeout: 5000 });
 
     const second = device("device-2");
@@ -165,7 +165,7 @@ describe("multi-device sync", () => {
 
     // The tab is closed or backgrounded while the edit is still debounced.
     second.dispose();
-    await second.actions.updateNote(noteId, { title: "Typed while closing", content: "<p>closing</p>" });
+    await second.actions.updateNote(noteId, { title: "Typed while closing" });
     await new Promise(resolve => setTimeout(resolve, 800));
 
     const reopened = device("device-2");
@@ -191,7 +191,7 @@ describe("multi-device sync", () => {
     second.dispose();
     const folderId = await second.actions.createFolder("Made on device 2", null);
     const noteId = await second.actions.createNote(folderId);
-    await second.actions.updateNote(noteId, { title: "Created on device 2", content: "<p>hi</p>" });
+    await second.actions.updateNote(noteId, { title: "Created on device 2" });
     await new Promise(resolve => setTimeout(resolve, 800));
 
     const reopened = device("device-2");
@@ -217,7 +217,7 @@ describe("multi-device sync", () => {
 
     // The phone is backgrounded: the request is sent but never answered.
     control.hangWrites = true;
-    await second.actions.updateNote(noteId, { title: "Typed on the phone", content: "<p>phone</p>" });
+    await second.actions.updateNote(noteId, { title: "Typed on the phone" });
     await new Promise(resolve => setTimeout(resolve, 1500));
     expect((await t.run(ctx => ctx.db.query("notes").collect()))[0].title).toBe("");
 
@@ -236,7 +236,7 @@ describe("multi-device sync", () => {
     await loaded(first);
     const folderId = await first.actions.createFolder("Shared", null);
     const noteId = await first.actions.createNote(folderId);
-    await first.actions.updateNote(noteId, { title: "From device 1", content: "<p>one</p>" });
+    await first.actions.updateNote(noteId, { title: "From device 1" });
     await vi.waitFor(async () => expect((await t.run(ctx => ctx.db.query("notes").collect())).length).toBe(1), { timeout: 5000 });
 
     const second = device("device-2", { writeTimeoutMs: 300 });
@@ -247,7 +247,7 @@ describe("multi-device sync", () => {
     // pending locally, and the connection is down when the app comes back.
     second.dispose();
     control.hangWrites = true;
-    await second.actions.updateNote(noteId, { title: "Typed on the phone", content: "<p>phone</p>" });
+    await second.actions.updateNote(noteId, { title: "Typed on the phone" });
     await new Promise(resolve => setTimeout(resolve, 800));
 
     const refreshed = device("device-2", { writeTimeoutMs: 300 });
@@ -272,7 +272,7 @@ describe("multi-device sync", () => {
 
     const folderId = await second.actions.createFolder("From device 2", null);
     const noteId = await second.actions.createNote(folderId);
-    await second.actions.updateNote(noteId, { title: "Second device note", content: "<p>hi</p>" });
+    await second.actions.updateNote(noteId, { title: "Second device note" });
 
     await vi.waitFor(async () => {
       const notes = await t.run(ctx => ctx.db.query("notes").collect());

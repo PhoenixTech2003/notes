@@ -2,16 +2,16 @@ import { v } from "convex/values";
 import { mutation, internalMutation } from "../_generated/server";
 import { internal } from "../_generated/api";
 import { owner } from "../model";
-import { syncFolder, syncNote, writeFolder, writeNote, removeNote } from "./sync_model";
+import { syncFolder, syncNote, folderWrite, noteWrite, writeFolder, writeNote, removeNote } from "./sync_model";
 
 // Idempotent upserts used by the local-first replicas in `src/state`.
 export const syncFolderWrite = mutation({
-  args: { record: syncFolder, deviceId: v.optional(v.string()) },
+  args: { record: folderWrite, deviceId: v.optional(v.string()) },
   returns: syncFolder,
   handler: async (ctx, { record, deviceId }) => writeFolder(ctx, await owner(ctx), record, deviceId),
 });
 export const syncNoteWrite = mutation({
-  args: { record: syncNote, deviceId: v.optional(v.string()) },
+  args: { record: noteWrite, deviceId: v.optional(v.string()) },
   returns: syncNote,
   handler: async (ctx, { record, deviceId }) => writeNote(ctx, await owner(ctx), record, deviceId),
 });
@@ -68,7 +68,9 @@ export const purgeAttachments = internalMutation({
       await ctx.storage.delete(f.storageId);
       await ctx.db.delete("attachments", f._id);
     }
-    if (files.length === 30)
+    const changes = await ctx.db.query("noteChanges").withIndex("by_noteId_and_sequence", q => q.eq("noteId", noteId)).take(30);
+    for (const change of changes) await ctx.db.delete("noteChanges", change._id);
+    if (files.length === 30 || changes.length === 30)
       await ctx.scheduler.runAfter(
         0,
         internal.global.mutations.purgeAttachments,

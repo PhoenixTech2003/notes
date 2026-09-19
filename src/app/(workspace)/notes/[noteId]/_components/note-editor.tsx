@@ -6,6 +6,9 @@ import { api } from "../../../../../../convex/_generated/api";
 import type { Id } from "../../../../../../convex/_generated/dataModel";
 import { createContext, use } from "react";
 import { Extension } from "@tiptap/core";
+import { automergeExtension } from "./automerge-editor";
+import type { DocHandle } from "@automerge/automerge-repo";
+import type { NoteDocument } from "@/state/note-document";
 import FileHandler from "@tiptap/extension-file-handler";
 import {
   EditorContent,
@@ -99,17 +102,15 @@ type NoteEditorProps = {
   /** Convex ID of the note; empty until the note has synced. */
   remoteNoteId: string;
   title: string;
-  content: string;
+  documentHandle: DocHandle<NoteDocument>;
   onTitleChange: (title: string) => void;
-  onContentChange: (html: string) => void;
 };
 
 export function NoteEditor({
   remoteNoteId,
   title,
-  content,
+  documentHandle,
   onTitleChange,
-  onContentChange,
 }: NoteEditorProps) {
   const uploadImage = useAction(api.note.actions.uploadImage);
   const storeImage = async (file: File) => {
@@ -127,18 +128,11 @@ export function NoteEditor({
   };
   const [rail, setRail] = useState<Rail>(null);
   const [notice, setNotice] = useState<Notice>(null);
-  // The editor is built once, so its update handler reads the latest callback
-  // from here rather than closing over the one from the first render.
-  const onChangeRef = useRef(onContentChange);
-
-  useEffect(() => {
-    onChangeRef.current = onContentChange;
-  });
-
   const editor = useEditor(
     {
       extensions: [
         ...editorExtensions,
+        automergeExtension(documentHandle),
         SpellCheck,
         FileHandler.configure({
           allowedMimeTypes: [
@@ -202,10 +196,8 @@ export function NoteEditor({
           }),
         }),
       ],
-      content,
       immediatelyRender: false,
       shouldRerenderOnTransaction: false,
-      onUpdate: ({ editor: changed }) => onChangeRef.current(changed.getHTML()),
       editorProps: {
         attributes: {
           class: "tiptap",
@@ -217,12 +209,6 @@ export function NoteEditor({
     },
     [],
   );
-
-  useEffect(() => {
-    if (editor && content !== editor.getHTML()) {
-      editor.commands.setContent(content, { emitUpdate: false });
-    }
-  }, [content, editor]);
 
   if (!editor) {
     return <NoteEditorSkeleton />;
@@ -764,13 +750,25 @@ function EditorSurface({
         )}
 
         {notice && (
-          <p
+          <div
             className={`flex items-center gap-2 border-t bg-muted/40 px-3 py-2 text-sm ${notice.pending ? "text-muted-foreground" : "text-destructive"}`}
             role="status"
           >
             {notice.pending && <Spinner aria-hidden="true" />}
-            {notice.text}
-          </p>
+            <p>{notice.text}</p>
+            {/* A pending notice clears itself once the work finishes. */}
+            {!notice.pending && (
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                className="ml-auto"
+                onClick={() => setNotice(null)}
+                aria-label="Dismiss message"
+              >
+                <XIcon />
+              </Button>
+            )}
+          </div>
         )}
       </div>
 

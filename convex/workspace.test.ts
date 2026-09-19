@@ -44,7 +44,7 @@ async function setup() {
       subject: record._id,
       sessionId: session._id,
     });
-    // Mirrors the local replica: every write sends the full record with a new write ID.
+    // Metadata writes use an idempotency key; editor content uses its own transport.
     return Object.assign(client, {
       folder: (changes: Partial<Folder> = {}) =>
         client.mutation(api.global.mutations.syncFolderWrite, {
@@ -63,16 +63,10 @@ async function setup() {
       note: (changes: Partial<Note> & Pick<Note, "folderId">) =>
         client.mutation(api.global.mutations.syncNoteWrite, {
           record: {
-            id: crypto.randomUUID(),
-            remoteId: "",
-            title: "",
-            excerpt: "",
-            content: "",
-            revision: 0,
-            createdAt: 0,
-            updatedAt: 0,
-            deleted: false,
-            ...changes,
+            id: changes.id ?? crypto.randomUUID(),
+            title: changes.title ?? "",
+            folderId: changes.folderId,
+            deleted: changes.deleted ?? false,
             writeId: crypto.randomUUID(),
           },
         }),
@@ -101,14 +95,13 @@ describe("workspace sync", () => {
     const note = await alice.note({
       folderId: root.id,
       title: "Hello",
-      content: "<p>World</p>",
     });
     expect(note).toMatchObject({
       folderId: root.id,
       revision: 1,
-      excerpt: "World",
+      excerpt: "",
     });
-    const replay = { ...note, title: "Ignored" };
+    const replay = { id: note.id, writeId: note.writeId, title: "Ignored" };
     expect(
       await alice.mutation(api.global.mutations.syncNoteWrite, {
         record: replay,
@@ -127,7 +120,7 @@ describe("workspace sync", () => {
     const note = await alice.note({
       folderId: child.id,
       title: "Keep me",
-      content: "<p>Original</p>",
+      content: "",
     });
     const moved = await alice.folder({ ...root, parentId: destination.id });
     expect(moved.parentId).toBe(destination.id);
@@ -135,11 +128,11 @@ describe("workspace sync", () => {
     expect(movedNote).toMatchObject({
       folderId: destination.id,
       title: "Keep me",
-      content: "<p>Original</p>",
+      content: "",
       revision: 1,
     });
     expect(
-      await alice.note({ ...movedNote, content: "<p>Still editable</p>" }),
+      await alice.note({ ...movedNote, title: "Still editable" }),
     ).toMatchObject({ revision: 2 });
   });
 
@@ -207,20 +200,22 @@ describe("workspace sync", () => {
     );
   });
 
-  test("detects edit conflicts and validates note content", async () => {
+  test("metadata patches preserve independent edits and deduplicate delayed retries", async () => {
     const { alice } = await setup();
     const folder = await alice.folder();
-    const note = await alice.note({ folderId: folder.id, content: "<p>One</p>" });
-    await alice.note({ ...note, content: "<p>Two</p>" });
-    await expect(alice.note({ ...note, content: "<p>Stale</p>" })).rejects.toMatchObject(
-      { data: { revision: 2 } },
-    );
-    await expect(
-      alice.note({ ...note, revision: 2, title: "x".repeat(201) }),
-    ).rejects.toThrow("200 characters");
-    await expect(
-      alice.note({ ...note, revision: 2, content: '<img src="data:image/png;base64,">' }),
-    ).rejects.toThrow("Upload images");
+    const destination = await alice.folder({ name: "Destination" });
+    const note = await alice.note({ folderId: folder.id, title: "Original" });
+    const rename = { id: note.id, title: "Renamed", writeId: crypto.randomUUID() };
+    await alice.mutation(api.global.mutations.syncNoteWrite, { record: rename });
+    const moved = await alice.mutation(api.global.mutations.syncNoteWrite, { record: {
+      id: note.id, folderId: destination.id, writeId: crypto.randomUUID(),
+    } });
+    expect(moved).toMatchObject({ title: "Renamed", folderId: destination.id });
+    await alice.note({ ...moved, title: "Newest" });
+    expect(await alice.mutation(api.global.mutations.syncNoteWrite, { record: rename })).toMatchObject({ title: "Newest", folderId: destination.id });
+    await expect(alice.note({ ...moved, title: "x".repeat(201) })).rejects.toThrow("200 characters");
+    await alice.mutation(api.global.mutations.syncFolderWrite, { record: { id: folder.id, name: "New name", writeId: crypto.randomUUID() } });
+    expect(await alice.mutation(api.global.mutations.syncFolderWrite, { record: { id: folder.id, parentId: destination.id, writeId: crypto.randomUUID() } })).toMatchObject({ name: "New name", parentId: destination.id });
   });
 
   test("pulls only rows changed since the last sync", async () => {

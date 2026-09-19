@@ -19,5 +19,6 @@ export const noteFields = {
   excerpt: v.string(),
   updatedAt: v.number(),
   revision: v.number(),
+  contentVersion: v.optional(v.number()),
   deleted: v.optional(v.boolean()),
 };

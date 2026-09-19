@@ -1,11 +1,11 @@
-import { observable, syncState, when, type Observable } from "@legendapp/state";
+import { batch, observable, syncState, when, type Observable } from "@legendapp/state";
 import type { ConvexReactClient } from "convex/react";
 import { ConvexError } from "convex/values";
 import type { FunctionReference, FunctionReturnType } from "convex/server";
 import { api } from "../../convex/_generated/api";
 import { syncedConvexPlugin, persistence } from "./config";
-import { synced, type SyncedSetParams } from "@legendapp/state/sync";
 import { ObservablePersistLocalStorage } from "@legendapp/state/persist-plugins/local-storage";
+import { synced, type SyncedSetParams } from "@legendapp/state/sync";
 
 export type Folder = Omit<FunctionReturnType<typeof api.global.queries.syncFolders>["page"][number], "remoteId"> & { remoteId: string };
 export type Note = Omit<FunctionReturnType<typeof api.global.queries.syncNotes>["page"][number], "remoteId"> & { remoteId: string };
@@ -70,18 +70,34 @@ export function createWorkspace(client: ConvexReactClient, userId: string, optio
       clearTimeout(timer);
     }
   };
+  const cleanups = new Set<() => void>();
+  const editorPending$ = observable<Record<string, boolean>>({});
   const ready$ = observable(false);
   const online$ = observable(typeof navigator !== "undefined" && navigator.onLine);
   const errors$ = observable<Record<string, string>>({});
-  // The newest revision the server acknowledged from this device. A note's own
-  // `revision` can lag behind while Legend overlays unsent edits, so edits are
-  // based on this instead; it is persisted to survive reloads while offline.
-  const acknowledged$ = observable(synced({
-    initial: {} as Record<string, number>,
-    persist: { name: `notes-revisions-${userId}`, plugin: ObservablePersistLocalStorage },
+  // Field intents survive reloads independently of replica refreshes. Legend
+  // may resend a full row; only these explicitly edited fields reach Convex.
+  type Intent = { token: string; value: string | boolean | null };
+  const intents$ = observable(synced({
+    initial: {} as Record<string, Record<string, Intent>>,
+    persist: { name: `notes-field-intents-${userId}`, plugin: ObservablePersistLocalStorage },
   }));
-  /** Server revisions of notes whose edits were rejected as conflicts. */
-  const conflicts$ = observable<Record<string, number>>({});
+  function intend(id: string, fields: Record<string, string | boolean | null>) {
+    const pending = { ...intents$[id].peek() };
+    for (const [key, value] of Object.entries(fields)) pending[key] = { token: crypto.randomUUID(), value };
+    intents$[id].set(pending);
+  }
+  function intent(id: string) {
+    const fields = structuredClone(intents$[id].peek() ?? {});
+    const writeId = `${id}:${Object.keys(fields).sort().map(key => fields[key].token).join(":")}`;
+    return { fields, writeId };
+  }
+  function acknowledge(id: string, fields: Record<string, Intent>) {
+    for (const [key, field] of Object.entries(fields)) {
+      if (intents$[id][key].peek()?.token === field.token) intents$[id][key].delete();
+    }
+  }
+
   const writes = new Map<string, Promise<unknown>>();
   // Counted here because Legend's `isSetting` stays true after a set fails.
   const inFlight$ = observable(0);
@@ -104,7 +120,7 @@ export function createWorkspace(client: ConvexReactClient, userId: string, optio
       if (typeof data === "string") errors$[id].set(data);
       else if (data && typeof data === "object" && "message" in data && typeof data.message === "string") {
         errors$[id].set(data.message);
-        if ("revision" in data && typeof data.revision === "number") conflicts$[id].set(data.revision);
+
       }
     }
     throw error;
@@ -130,14 +146,20 @@ export function createWorkspace(client: ConvexReactClient, userId: string, optio
     // Legend awaits the returned selector with `when`; a plain boolean never waits.
     waitForSet: ({ value }: { value: Folder }) => () => ready$.get() && (!value.parentId || storedRemotely(value.parentId)),
     create: saveFolder,
-    update: (record, params) => saveFolder(record as Folder, params),
+    update: saveFolder,
   }));
-  async function saveFolder(record: Folder, params: Pick<SyncedSetParams<Folder>, "cancelRetry">): Promise<Folder> {
+  async function saveFolder(record: Partial<Folder> & Pick<Folder, "id">, params: Pick<SyncedSetParams<Folder>, "cancelRetry">): Promise<Folder> {
     return serial(record.id, async () => {
       await when(ready$);
-      const saved = await withTimeout(client.mutation(api.global.mutations.syncFolderWrite, { record, deviceId: device }));
+      const { fields, writeId } = intent(record.id);
+      const patch = { id: record.id, writeId,
+        ...(fields.name ? { name: fields.name.value as string } : {}),
+        ...(fields.parentId ? { parentId: fields.parentId.value as string | null } : {}),
+        ...(fields.deleted ? { deleted: fields.deleted.value as boolean } : {}) };
+      const saved = await withTimeout(client.mutation(api.global.mutations.syncFolderWrite, { record: patch, deviceId: device }));
+      acknowledge(record.id, fields);
       errors$[record.id].delete();
-      return saved;
+      return { ...saved, writeId: record.writeId ?? saved.writeId };
     }).catch(rejectPermanently(record.id, params));
   }
   const notes$ = observable(syncedConvexPlugin<Note>({
@@ -149,20 +171,23 @@ export function createWorkspace(client: ConvexReactClient, userId: string, optio
     subscribe: subscribeToHead(client),
     waitForSet: ({ value }: { value: Note }) => () => ready$.get() && storedRemotely(value.folderId),
     create: saveNote,
-    update: (record, params) => saveNote(record as Note, params),
+    update: saveNote,
   }));
-  async function saveNote(record: Note, params: Pick<SyncedSetParams<Note>, "cancelRetry">): Promise<Note> {
+  async function saveNote(record: Partial<Note> & Pick<Note, "id">, params: Pick<SyncedSetParams<Note>, "cancelRetry">): Promise<Note> {
     return serial(record.id, async () => {
       await when(ready$);
-      const revision = Math.max(record.revision, acknowledged$[record.id].peek() ?? 0);
-      const saved = await withTimeout(client.mutation(api.global.mutations.syncNoteWrite, { record: { ...record, revision }, deviceId: device }));
-      acknowledged$[record.id].set(saved.revision);
-      conflicts$[record.id].delete();
+      const { fields, writeId } = intent(record.id);
+      const patch = { id: record.id, writeId,
+        ...(fields.title ? { title: fields.title.value as string } : {}),
+        ...(fields.folderId ? { folderId: fields.folderId.value as string } : {}),
+        ...(fields.deleted ? { deleted: fields.deleted.value as boolean } : {}) };
+      const saved = await withTimeout(client.mutation(api.global.mutations.syncNoteWrite, { record: patch, deviceId: device }));
+      acknowledge(record.id, fields);
       errors$[record.id].delete();
-      return saved;
+      return { ...saved, writeId: record.writeId ?? saved.writeId };
     }).catch(rejectPermanently(record.id, params));
   }
-  const drafts$ = observable(synced<Record<string, { id: string; title: string; content: string; revision: number }>>({
+  const drafts$ = observable(synced<Record<string, { id: string; title: string }>>({
     initial: {}, persist: { name: "noteContents", plugin: persistence, indexedDB: { prefixID: userId } },
   }));
   const draftSync$ = syncState(drafts$);
@@ -208,22 +233,23 @@ export function createWorkspace(client: ConvexReactClient, userId: string, optio
     if (!name || name.length > 200) throw new Error("Use a name between 1 and 200 characters");
     return name;
   }
-  function patchFolder(id: string, changes: Partial<Folder>) {
-    folders$[id].set({ ...folder(id), ...changes, updatedAt: Date.now(), writeId: crypto.randomUUID() });
+  function patchFolder(id: string, changes: Partial<Pick<Folder, "name" | "parentId" | "deleted">>) {
+    folder(id);
+    intend(id, changes);
+    batch(() => folders$[id].assign({ ...changes, writeId: crypto.randomUUID() }));
   }
-  function patchNote(id: string, changes: Partial<Note>) {
-    const current = note(id);
-    const content = changes.content ?? current.content;
-    if ((changes.title ?? current.title).length > 200) throw new Error("Titles must be 200 characters or fewer");
-    if (new TextEncoder().encode(content).length > 350000) throw new Error("This note is too large. Split it into smaller notes.");
-    const excerpt = content.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, 200);
-    notes$[id].set({ ...current, ...changes, excerpt, updatedAt: Date.now(), writeId: crypto.randomUUID() });
+  function patchNote(id: string, changes: Partial<Pick<Note, "title" | "folderId" | "deleted">>) {
+    note(id);
+    if (changes.title !== undefined && changes.title.length > 200) throw new Error("Titles must be 200 characters or fewer");
+    intend(id, changes);
+    batch(() => notes$[id].assign({ ...changes, writeId: crypto.randomUUID() }));
   }
   const actions = {
     async createFolder(name: string, parentId: string | null) {
       if (parentId) folder(parentId);
       if (getTrail(parentId).length >= 32) throw new Error("Folders can be nested up to 32 levels");
       const id = crypto.randomUUID();
+      intend(id, { name: validateName(name), parentId });
       folders$[id].set({ id, remoteId: "", name: validateName(name), parentId, createdAt: Date.now(), updatedAt: Date.now(), deleted: false, writeId: crypto.randomUUID() });
       return id;
     },
@@ -241,29 +267,22 @@ export function createWorkspace(client: ConvexReactClient, userId: string, optio
     async createNote(folderId: string) {
       folder(folderId);
       const id = crypto.randomUUID();
-      notes$[id].set({ id, remoteId: "", folderId, title: "", content: "", excerpt: "", revision: 0, createdAt: Date.now(), updatedAt: Date.now(), deleted: false, writeId: crypto.randomUUID() });
+      intend(id, { title: "", folderId });
+      notes$[id].set({ id, remoteId: "", folderId, title: "", content: "", searchText: "", excerpt: "", revision: 0, createdAt: Date.now(), updatedAt: Date.now(), deleted: false, writeId: crypto.randomUUID() });
       return id;
     },
-    async updateNote(id: string, changes: { title?: string; content?: string }) { patchNote(id, changes); },
+    async updateNote(id: string, changes: { title?: string }) { patchNote(id, changes); },
     async moveNote(id: string, folderId: string) { folder(folderId); patchNote(id, { folderId }); },
     async deleteNote(id: string) { patchNote(id, { deleted: true }); },
-    /** Resolves a conflict by writing this device's version over the server's. */
-    keepLocalNote(id: string) {
-      const revision = conflicts$[id].peek();
-      if (revision === undefined) return;
-      acknowledged$[id].set(revision);
-      conflicts$[id].delete();
-      errors$[id].delete();
-      bumpWriteId(notes$, id);
-    },
+
   };
   return {
-    userId, folders$, notes$, drafts$, draftSync$, ready$, online$, errors$, folderSync$, noteSync$, inFlight$, unsynced$, conflicts$, actions, getTrail,
+    cleanups, editorPending$, userId, folders$, notes$, drafts$, draftSync$, ready$, online$, errors$, folderSync$, noteSync$, inFlight$, unsynced$, actions, getTrail,
     items(text = ""): WorkspaceItem[] {
       const query = text.trim().toLocaleLowerCase();
       return [
         ...Object.values(folders$.get()).filter(f => getTrail(f.id).length && (!query || f.name.toLocaleLowerCase().includes(query))).map(folder => ({ kind: "folder" as const, folder })),
-        ...Object.values(notes$.get()).filter(n => !n.deleted && getTrail(n.folderId).length && (!query || `${n.title} ${n.content.replace(/<[^>]*>/g, " ")}`.toLocaleLowerCase().includes(query))).map(note => ({ kind: "note" as const, note })),
+        ...Object.values(notes$.get()).filter(n => !n.deleted && getTrail(n.folderId).length && (!query || `${n.title} ${n.searchText}`.toLocaleLowerCase().includes(query))).map(note => ({ kind: "note" as const, note })),
       ].sort((a, b) => (b.kind === "folder" ? b.folder.updatedAt : b.note.updatedAt) - (a.kind === "folder" ? a.folder.updatedAt : a.note.updatedAt));
     },
     /** Pulls anything outstanding: on reconnect, or on returning to the app. */
@@ -284,6 +303,8 @@ export function createWorkspace(client: ConvexReactClient, userId: string, optio
       // Stop remote I/O, but leave Legend's sync engine enabled so a last
       // keystroke is still recorded as a pending change and retried on reload.
       ready$.set(false);
+      for (const cleanup of cleanups) cleanup();
+      cleanups.clear();
     },
   };
 }

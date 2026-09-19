@@ -14,9 +14,19 @@ export const syncFolder = v.object({
 });
 export const syncNote = v.object({
   id: v.string(), remoteId: v.string(), folderId: v.string(), title: v.string(),
-  excerpt: v.string(), content: v.string(), revision: v.number(),
+  excerpt: v.string(), content: v.string(), searchText: v.string(), revision: v.number(),
   createdAt: v.number(), updatedAt: v.number(), deleted: v.boolean(), writeId: v.string(),
 });
+export const folderWrite = syncFolder.partial().extend({ id: v.string(), writeId: v.string() });
+export const noteWrite = syncNote.omit("content", "revision", "excerpt").partial().extend({ id: v.string(), writeId: v.string() });
+
+async function received(ctx: MutationCtx, ownerId: string, writeId: string) {
+  const receipt = await ctx.db.query("syncReceipts")
+    .withIndex("by_ownerId_and_writeId", q => q.eq("ownerId", ownerId).eq("writeId", writeId)).unique();
+  if (receipt) return true;
+  await ctx.db.insert("syncReceipts", { ownerId, writeId });
+  return false;
+}
 type SyncFolder = Infer<typeof syncFolder>;
 type SyncNote = Infer<typeof syncNote>;
 
@@ -45,7 +55,7 @@ export async function noteRecord(ctx: QueryCtx, row: Doc<"notes">): Promise<Sync
   const body = await ctx.db.query("noteContents").withIndex("by_noteId", q => q.eq("noteId", row._id)).unique();
   return { id: row.clientId ?? row._id, remoteId: row._id,
     folderId: folder?.clientId ?? row.folderId, title: row.title, excerpt: row.excerpt,
-    content: body?.content ?? "", revision: row.revision, createdAt: row._creationTime,
+    content: body?.initialContent ?? body?.content ?? "", searchText: body?.searchText ?? "", revision: row.revision, createdAt: row._creationTime,
     updatedAt: row.updatedAt, deleted: row.deleted ?? false, writeId: row.lastWriteId ?? "" };
 }
 
@@ -68,8 +78,14 @@ async function checkSubtreeDepth(ctx: QueryCtx, ownerId: string, id: Id<"folders
   }
 }
 
-export async function writeFolder(ctx: MutationCtx, ownerId: string, record: SyncFolder, deviceId?: string) {
-  let row = await findFolder(ctx, ownerId, record.id);
+export async function writeFolder(ctx: MutationCtx, ownerId: string, patch: Infer<typeof folderWrite>, deviceId?: string) {
+  let row = await findFolder(ctx, ownerId, patch.id);
+  if (await received(ctx, ownerId, patch.writeId)) {
+    if (!row) throw new ConvexError("Folder not found");
+    return folderRecord(ctx, row);
+  }
+  if (!row && (patch.name === undefined || patch.parentId === undefined)) throw new ConvexError("Folder has not synced yet.");
+  const record = { ...(row ? await folderRecord(ctx, row) : {}), ...patch } as SyncFolder;
   // Replayed writes and writes to deleted folders resolve to the stored state.
   if (row && (row.lastWriteId === record.writeId || row.deleting)) return folderRecord(ctx, row);
   const parent = record.parentId ? await findFolder(ctx, ownerId, record.parentId) : null;
@@ -101,8 +117,14 @@ export async function writeFolder(ctx: MutationCtx, ownerId: string, record: Syn
   return folderRecord(ctx, (await ctx.db.get("folders", row._id))!);
 }
 
-export async function writeNote(ctx: MutationCtx, ownerId: string, record: SyncNote, deviceId?: string) {
-  let row = await findNote(ctx, ownerId, record.id);
+export async function writeNote(ctx: MutationCtx, ownerId: string, patch: Infer<typeof noteWrite>, deviceId?: string) {
+  let row = await findNote(ctx, ownerId, patch.id);
+  if (await received(ctx, ownerId, patch.writeId)) {
+    if (!row) throw new ConvexError("Note not found");
+    return noteRecord(ctx, row);
+  }
+  if (!row && patch.folderId === undefined) throw new ConvexError("Note has not synced yet.");
+  const record = { ...(row ? await noteRecord(ctx, row) : { title: "", content: "", revision: 0 }), ...patch } as SyncNote;
   if (row && (row.lastWriteId === record.writeId || row.deleted)) return noteRecord(ctx, row);
   const folder = await findFolder(ctx, ownerId, record.folderId);
   if (!folder) throw new ConvexError("Parent folder has not synced yet.");
@@ -122,18 +144,16 @@ export async function writeNote(ctx: MutationCtx, ownerId: string, record: SyncN
   }
   const body = await ctx.db.query("noteContents").withIndex("by_noteId", q => q.eq("noteId", row._id)).unique();
   if (!body) throw new ConvexError("Note content not found");
-  const edited = record.title !== row.title || record.content !== body.content;
+  const edited = record.title !== row.title;
   if (edited) {
-    if (record.revision !== row.revision)
-      throw new ConvexError({ message: "This note changed on another device.", revision: row.revision });
     if (record.title.length > 200) throw new ConvexError("Titles must be 200 characters or fewer");
     if (new TextEncoder().encode(record.content).length > 350_000)
       throw new ConvexError("This note is too large. Split it into smaller notes.");
     if (/<img[^>]+src=["']data:/i.test(record.content))
       throw new ConvexError("Upload images instead of embedding image data");
   }
-  const text = record.content.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
-  if (edited) await ctx.db.patch("noteContents", body._id, { content: record.content, searchText: `${record.title || "Untitled"} ${text}` });
+  const text = body.content.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+  if (edited) await ctx.db.patch("noteContents", body._id, { searchText: `${record.title || "Untitled"} ${text}` });
   // Moves keep the edit revision so they never conflict with concurrent edits.
   await ctx.db.patch("notes", row._id, {
     folderId: folder._id, title: record.title, excerpt: text.slice(0, 200),

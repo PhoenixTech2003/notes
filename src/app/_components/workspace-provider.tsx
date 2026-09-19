@@ -85,7 +85,7 @@ export function WorkspaceSyncStatus() {
   const { store } = useWorkspace();
   const online = useValue(store.online$);
   const errors = useValue(store.errors$);
-  const pending = useValue(() => store.inFlight$.get() > 0 || store.unsynced$.get());
+  const pending = useValue(() => store.inFlight$.get() > 0 || store.unsynced$.get() || Object.values(store.editorPending$.get()).some(Boolean));
   const loaded = useValue(() => store.folderSync$.isLoaded.get() && store.noteSync$.isLoaded.get());
   const error = Object.values(errors)[0];
   return <div className="px-2 py-1 text-xs text-muted-foreground" role="status">
