@@ -70,3 +70,30 @@ test.each([
   expect(editor.getHTML()).toBe(original.getHTML());
   await repo.shutdown();
 });
+
+
+test.each([
+  ["# ", "h2"],
+  ["## ", "h2"],
+  ["- ", "ul"],
+  ["1. ", "ol"],
+  ["> ", "blockquote"],
+  ["``` ", "pre"],
+  ["**bold**", "strong"],
+  ["*italic*", "em"],
+  ["`code`", "code"],
+])("typed markdown %s formats the Automerge document", async (text, tag) => {
+  const repo = new Repo({ network: [] });
+  try {
+    const handle = repo.import<NoteDocument>(initialDocument(adapter, "<p></p>"));
+    const editor = new Editor({ extensions: [...editorExtensions, automergeExtension(handle)] });
+    editors.push(editor);
+    for (const char of text) {
+      const { from, to } = editor.state.selection;
+      const handled = editor.view.someProp("handleTextInput", handler => handler(editor.view, from, to, char, () => editor.state.tr.insertText(char, from, to)));
+      if (!handled) editor.view.dispatch(editor.state.tr.insertText(char, from, to));
+    }
+    expect(editor.view.dom.querySelector(tag)).not.toBeNull();
+    expect(renderDocument(adapter, handle.doc()!)).toContain(`<${tag}`);
+  } finally { await repo.shutdown(); }
+});

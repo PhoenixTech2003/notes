@@ -80,6 +80,9 @@ export function automergeExtension(handle: DocHandle<NoteDocument>) {
     onBeforeCreate() {
       binding = init(handle as unknown as Parameters<typeof init>[0], ["body"], { schemaAdapter: editorAdapter(this.editor.schema) });
       this.editor.schema = binding.schema;
+      // Extension input rules and node views must use the same node/mark types
+      // as the document. ProseMirror compares schema types by identity.
+      this.editor.extensionManager.schema = binding.schema;
       this.editor.options.content = binding.pmDoc.toJSON();
     },
     addProseMirrorPlugins() { return [binding.plugin]; },

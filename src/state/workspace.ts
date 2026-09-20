@@ -19,7 +19,7 @@ type ChangesQuery<T> = FunctionReference<"query", "public", { since: number; pag
 const SYNC_OVERLAP_MS = 10_000;
 
 /** Legend `changesSince: "last-sync"` list: pull every row changed since `lastSync`. */
-function pullChanges<T>(client: ConvexReactClient, query: ChangesQuery<T>, ready$: Observable<boolean>) {
+function pullChanges<T extends { id: string; deleted: boolean }>(client: ConvexReactClient, query: ChangesQuery<T>, ready$: Observable<boolean>, current: () => Record<string, T>) {
   return async ({ lastSync }: { lastSync: number | undefined }) => {
     await when(ready$);
     const since = lastSync ? Math.max(0, lastSync - SYNC_OVERLAP_MS) : 0;
@@ -30,7 +30,10 @@ function pullChanges<T>(client: ConvexReactClient, query: ChangesQuery<T>, ready
       rows.push(...page.page);
       cursor = page.isDone ? null : page.continueCursor;
     } while (cursor);
-    return rows;
+    // A request started before a deletion can finish after its write was
+    // acknowledged. Deletes are permanent, so stale rows must not revive them.
+    const local = current();
+    return rows.map(row => local[row.id]?.deleted && !row.deleted ? local[row.id] : row);
   };
 }
 /** Refresh whenever the server's newest change moves. */
@@ -134,12 +137,14 @@ export function createWorkspace(client: ConvexReactClient, userId: string, optio
     const parent: Folder | undefined = folders$[id].get();
     return !parent || !!parent.remoteId;
   };
+  // Keep tombstones in the replica so later pulls and reloads retain the
+  // evidence needed to reject stale, undeleted rows.
   const folders$ = observable(syncedConvexPlugin<Folder>({
     initial: {}, as: "object",
     persist: { name: "folders", indexedDB: { prefixID: userId } },
-    changesSince: "last-sync", fieldUpdatedAt: "updatedAt", fieldDeleted: "deleted",
+    changesSince: "last-sync", fieldUpdatedAt: "updatedAt",
     waitFor: ready$,
-    list: pullChanges(client, api.global.queries.syncFolders, ready$),
+    list: pullChanges(client, api.global.queries.syncFolders, ready$, (): Record<string, Folder> => folders$.peek()),
     subscribe: subscribeToHead(client),
     // Children wait for their parent's first write; a parent already removed
     // locally was deleted remotely, and the server resolves the child to a tombstone.
@@ -165,9 +170,9 @@ export function createWorkspace(client: ConvexReactClient, userId: string, optio
   const notes$ = observable(syncedConvexPlugin<Note>({
     initial: {}, as: "object",
     persist: { name: "notes", indexedDB: { prefixID: userId } },
-    changesSince: "last-sync", fieldUpdatedAt: "updatedAt", fieldDeleted: "deleted",
+    changesSince: "last-sync", fieldUpdatedAt: "updatedAt",
     waitFor: ready$,
-    list: pullChanges(client, api.global.queries.syncNotes, ready$),
+    list: pullChanges(client, api.global.queries.syncNotes, ready$, (): Record<string, Note> => notes$.peek()),
     subscribe: subscribeToHead(client),
     waitForSet: ({ value }: { value: Note }) => () => ready$.get() && storedRemotely(value.folderId),
     create: saveNote,

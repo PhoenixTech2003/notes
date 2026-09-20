@@ -35,7 +35,7 @@ let runCounter = 0;
 
 async function setup(latencyMs = 30) {
   const runId = ++runCounter;
-  const control = { hangWrites: false };
+  const control = { hangWrites: false, holdReads: false, releaseReads: [] as (() => void)[] };
   const serverChanged = new Set<() => void>();
   const t = convexTest(schema, modules);
   betterAuth.register(t);
@@ -54,6 +54,7 @@ async function setup(latencyMs = 30) {
       query: async (fn: Parameters<typeof backend.query>[0], args: Parameters<typeof backend.query>[1]) => {
         await sleep(latencyMs);
         const result = await backend.query(fn, args);
+        if (control.holdReads) await new Promise<void>(resolve => control.releaseReads.push(resolve));
         await sleep(latencyMs);
         return result;
       },
@@ -123,6 +124,81 @@ describe("two devices online at the same time", () => {
       }
     } finally { stop(); store.dispose(); }
   }, 20000);
+
+  test("a remote deletion wins over an offline metadata edit without retry", async () => {
+    const { device, t } = await setup();
+    const first = device("delete-first");
+    const second = device("delete-second");
+    await loaded(first);
+    await loaded(second);
+    const folderId = await first.actions.createFolder("Folder", null);
+    const noteId = await first.actions.createNote(folderId);
+    await vi.waitFor(() => expect(second.notes$[noteId].remoteId.get()).toBeTruthy());
+    second.ready$.set(false);
+    await second.actions.updateNote(noteId, { title: "Offline rename" });
+    await sleep(600);
+    await first.actions.deleteNote(noteId);
+    await vi.waitFor(async () => expect((await serverCounts(t)).notes[0].deleted).toBe(true));
+    await vi.waitFor(() => expect(first.unsynced$.get()).toBe(false));
+    second.ready$.set(true);
+    second.syncNow();
+    try {
+      await vi.waitFor(() => expect(second.unsynced$.get()).toBe(false), { timeout: 5000 });
+      await vi.waitFor(() => expect(second.items().some(item => item.kind === "note" && item.note.id === noteId)).toBe(false), { timeout: 5000 });
+      expect(second.errors$.get()).toEqual({});
+    } finally { first.dispose(); second.dispose(); }
+  }, 15000);
+
+  test("a stale pull cannot resurrect an acknowledged deletion", async () => {
+    const { device, control } = await setup();
+    const store = device("stale-deletion");
+    await loaded(store);
+    const folderId = await store.actions.createFolder("Folder", null);
+    const noteId = await store.actions.createNote(folderId);
+    await vi.waitFor(() => expect(store.notes$[noteId].remoteId.get()).toBeTruthy());
+    await vi.waitFor(() => expect(store.unsynced$.get()).toBe(false));
+    await sleep(200);
+    control.holdReads = true;
+    store.syncNow();
+    await vi.waitFor(() => expect(control.releaseReads.length).toBe(2));
+    await store.actions.deleteNote(noteId);
+    await vi.waitFor(() => expect(store.unsynced$.get()).toBe(true));
+    await vi.waitFor(() => expect(store.unsynced$.get()).toBe(false), { timeout: 5000 });
+    const visible: boolean[] = [];
+    const stop = observe(() => { visible.push(store.items().some(item => item.kind === "note" && item.note.id === noteId)); });
+    try {
+      control.holdReads = false;
+      control.releaseReads.splice(0).forEach(release => release());
+      await sleep(500);
+      expect(visible).not.toContain(true);
+    } finally { stop(); store.dispose(); }
+  }, 15000);
+
+  test("deleted notes stay hidden through acknowledgement and overlapping pulls", async () => {
+    const { device } = await setup(150);
+    const store = device("deletion");
+    await loaded(store);
+    const folderId = await store.actions.createFolder("Folder", null);
+    const noteId = await store.actions.createNote(folderId);
+    await vi.waitFor(() => expect(store.notes$[noteId].remoteId.get()).toBeTruthy(), { timeout: 5000 });
+    await vi.waitFor(() => expect(store.unsynced$.get()).toBe(false));
+    const visible: boolean[] = [];
+    await store.actions.deleteNote(noteId);
+    const stop = observe(() => { visible.push(store.items().some(item => item.kind === "note" && item.note.id === noteId)); });
+    try {
+      store.syncNow();
+      await vi.waitFor(() => expect(store.unsynced$.get()).toBe(true));
+      await vi.waitFor(() => expect(store.unsynced$.get()).toBe(false), { timeout: 5000 });
+      await sleep(1000);
+      expect(visible).not.toContain(true);
+      store.dispose();
+      const reopened = device("deletion");
+      await loaded(reopened);
+      expect(reopened.items().some(item => item.kind === "note" && item.note.id === noteId)).toBe(false);
+      expect(reopened.notes$[noteId].deleted.get()).toBe(true);
+      reopened.dispose();
+    } finally { stop(); store.dispose(); }
+  }, 15000);
 
   test("creations on one device do not duplicate on the server or the other device", async () => {
     const { t, device } = await setup();
