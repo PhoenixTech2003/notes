@@ -13,7 +13,11 @@ export type NoteDocument = { body: string };
 
 export async function openNoteDocument(client: ConvexReactClient, workspace: Workspace, noteId: string, seed: Uint8Array, options: { timeoutMs?: number; render?: (doc: A.Doc<NoteDocument>) => string } = {}) {
   const storage = new IndexedDBStorageAdapter(`notes-editor-${workspace.userId}`);
-  const repo = new Repo({ storage, network: [], saveDebounceRate: 0 });
+  // Keep the default save debounce: with a rate of 0 every keystroke starts an
+  // IndexedDB save, and each save that trips compaction re-serialises the whole
+  // document plus history, which makes typing lag as a note grows. Durability
+  // is preserved by the explicit repo.flush calls in persist(), close() and sync().
+  const repo = new Repo({ storage, network: [] });
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(noteId)));
   const documentId = interpretAsDocumentId(digest.slice(0, 16) as BinaryDocumentId);
   const saved = await repo.storageSubsystem!.loadDocData(documentId);
@@ -43,8 +47,17 @@ export async function openNoteDocument(client: ConvexReactClient, workspace: Wor
       })]);
     } finally { clearTimeout(timeout); }
   }
+  // The local doc always contains the remote history (pulls merge into it), so
+  // matching heads mean nothing is left to sync. Comparing heads is O(1)-ish,
+  // unlike A.getChanges, which re-encodes every unsynced change and made each
+  // keystroke slower the longer a note (or an unsaved manual-save session) got.
+  const hasPendingChanges = () => {
+    const local = A.getHeads(handle.doc()!);
+    const synced = A.getHeads(remote);
+    return local.length !== synced.length || local.some(head => !synced.includes(head));
+  };
   const changed = () => {
-    status$.pending.set(A.getChanges(remote, handle.doc()!).length > 0);
+    status$.pending.set(hasPendingChanges());
     if (status$.pending.peek()) schedule();
   };
   handle.on("change", changed);
@@ -93,7 +106,7 @@ export async function openNoteDocument(client: ConvexReactClient, workspace: Wor
         if (changes.length) again = true;
         manualSave = false;
       }
-      status$.pending.set(A.getChanges(remote, handle.doc()!).length > 0);
+      status$.pending.set(hasPendingChanges());
       if (!again && sequence > projectedSequence && options.render) {
         const updated = await request(client.mutation(api.note.mutations.projectContent, {
           noteId: remoteId, sequence, html: options.render(remote),
