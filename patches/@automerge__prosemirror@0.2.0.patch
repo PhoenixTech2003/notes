@@ -1,0 +1,26 @@
+diff --git a/dist/pmToAm.js b/dist/pmToAm.js
+index 9f2800b20bc6eb048a7b540d77abe6a07fe1f07b..28a1b42c472ccff01a2a338952552abca94b6e55 100644
+--- a/dist/pmToAm.js
++++ b/dist/pmToAm.js
+@@ -46,6 +46,21 @@ doc, pmDoc, path) {
+ }
+ // eslint-disable-next-line @typescript-eslint/no-explicit-any
+ function replaceStep(adapter, spans, step, doc, field, pmDoc) {
++    // Backspace/Delete have an empty slice. Only text within one textblock can
++    // be spliced directly; joins and atom deletions need structural conversion.
++    if (step.slice.size === 0 && step.from < step.to) {
++        const from = pmDoc.resolve(step.from);
++        const to = pmDoc.resolve(step.to);
++        if (from.sameParent(to) && from.parent.isTextblock &&
++            pmDoc.slice(step.from, step.to).content.content.every(node => node.isText)) {
++            const range = pmRangeToAmRange(adapter, spans, { from: step.from, to: step.to });
++            if (range == null) {
++                throw new Error(`Could not find range (${step.from}, ${step.to}) in render tree`);
++            }
++            automerge.splice(doc, field, Math.min(range.start, range.end), Math.abs(range.end - range.start), "");
++            return;
++        }
++    }
+     if (step.slice.content.childCount === 1 &&
+         step.slice.content.firstChild?.isText) {
+         // This is a text insertion or deletion

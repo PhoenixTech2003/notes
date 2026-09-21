@@ -3,3 +3,5 @@ allowBuilds:
   esbuild: true
   sharp: false
   unrs-resolver: false
+patchedDependencies:
+  '@automerge/prosemirror@0.2.0': patches/@automerge__prosemirror@0.2.0.patch

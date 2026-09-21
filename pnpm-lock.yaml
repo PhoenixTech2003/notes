@@ -4,6 +4,9 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+patchedDependencies:
+  '@automerge/prosemirror@0.2.0': 320230e18faf026281a5a453995cec49e85cdebba87c215f644f4be4fb41714f
+
 importers:
 
   .:
@@ -19,7 +22,7 @@ importers:
         version: 2.6.0-alpha.3(supports-color@7.2.0)
       '@automerge/prosemirror':
         specifier: ^0.2.0
-        version: 0.2.0
+        version: 0.2.0(patch_hash=320230e18faf026281a5a453995cec49e85cdebba87c215f644f4be4fb41714f)
       '@base-ui/react':
         specifier: ^1.8.0
         version: 1.8.0(@date-fns/tz@1.5.0)(@types/react@19.3.0)(date-fns@4.4.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
@@ -4858,7 +4861,7 @@ snapshots:
 
   '@automerge/automerge@3.5.0': {}
 
-  '@automerge/prosemirror@0.2.0':
+  '@automerge/prosemirror@0.2.0(patch_hash=320230e18faf026281a5a453995cec49e85cdebba87c215f644f4be4fb41714f)':
     dependencies:
       '@automerge/automerge': 3.5.0
       ordered-map: 0.1.0
