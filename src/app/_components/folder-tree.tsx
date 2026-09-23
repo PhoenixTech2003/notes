@@ -21,6 +21,7 @@ import { useValue } from "@legendapp/state/react";
 import {
   ChevronRightIcon,
   FileTextIcon,
+  LayoutTemplateIcon,
   FolderIcon,
   FolderOpenIcon,
 } from "lucide-react";
@@ -207,7 +208,7 @@ function NoteNode({ note }: { note: Note }) {
           />
         }
       >
-        <FileTextIcon />
+        {note.templateKey ? <LayoutTemplateIcon /> : <FileTextIcon />}
         <span>{note.title || "Untitled"}</span>
       </SidebarMenuButton>
       <ItemActionsMenu

@@ -5,11 +5,12 @@ import type { Infer } from "convex/values";
 import { describe, expect, test, vi } from "vitest";
 import { api, components } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
-import type { syncFolder, syncNote } from "./global/sync_model";
+import type { noteWrite, syncFolder, syncNote } from "./global/sync_model";
 import schema from "./schema";
 const modules = import.meta.glob("./**/*.ts");
 type Folder = Infer<typeof syncFolder>;
 type Note = Infer<typeof syncNote>;
+type NoteWrite = Infer<typeof noteWrite>;
 
 async function setup() {
   const t = convexTest(schema, modules);
@@ -67,6 +68,10 @@ async function setup() {
             title: changes.title ?? "",
             folderId: changes.folderId,
             deleted: changes.deleted ?? false,
+            ...(changes.templateKey ? { templateKey: changes.templateKey } : {}),
+            ...(Object.keys(changes.templateValues ?? {}).length
+              ? { templateValues: changes.templateValues }
+              : {}),
             writeId: crypto.randomUUID(),
           },
         }),
@@ -216,6 +221,67 @@ describe("workspace sync", () => {
     await expect(alice.note({ ...moved, title: "x".repeat(201) })).rejects.toThrow("200 characters");
     await alice.mutation(api.global.mutations.syncFolderWrite, { record: { id: folder.id, name: "New name", writeId: crypto.randomUUID() } });
     expect(await alice.mutation(api.global.mutations.syncFolderWrite, { record: { id: folder.id, parentId: destination.id, writeId: crypto.randomUUID() } })).toMatchObject({ name: "New name", parentId: destination.id });
+  });
+
+  test("merges template answers per field and keeps them searchable", async () => {
+    const { alice } = await setup();
+    const folder = await alice.folder();
+    const write = (record: Omit<NoteWrite, "writeId">) =>
+      alice.mutation(api.global.mutations.syncNoteWrite, {
+        record: { writeId: crypto.randomUUID(), ...record },
+      });
+    const form = await alice.note({
+      folderId: folder.id,
+      title: "Unit Trust Selling Form",
+      templateKey: "omut-selling-form",
+      templateValues: { surname: "Chilembwe" },
+    });
+    expect(form).toMatchObject({
+      templateKey: "omut-selling-form",
+      templateValues: { surname: "Chilembwe" },
+    });
+
+    // Two devices fill different fields; neither answer overwrites the other.
+    await write({ id: form.id, templateValues: { firstNames: "Chiyembekezo" } });
+    const merged = await write({
+      id: form.id,
+      templateValues: { fundName: "Balanced Fund" },
+    });
+    expect(merged.templateValues).toEqual({
+      surname: "Chilembwe",
+      firstNames: "Chiyembekezo",
+      fundName: "Balanced Fund",
+    });
+    // Answers are the form's body: they drive its excerpt and search text.
+    expect(merged.excerpt).toContain("Balanced Fund");
+    expect(merged.searchText).toContain("Unit Trust Selling Form");
+    expect(merged.searchText).toContain("Chiyembekezo");
+
+    // A move leaves answers and revision alone, as it does for note bodies.
+    const destination = await alice.folder({ name: "Filed" });
+    const moved = await write({ id: form.id, folderId: destination.id });
+    expect(moved.templateValues).toEqual(merged.templateValues);
+    expect(moved.revision).toBe(merged.revision);
+
+    // An empty value clears its own field and leaves the rest untouched.
+    const cleared = await write({
+      id: form.id,
+      templateValues: { firstNames: "" },
+    });
+    expect(cleared.templateValues).toEqual({
+      surname: "Chilembwe",
+      fundName: "Balanced Fund",
+    });
+    expect(cleared.searchText).not.toContain("Chiyembekezo");
+
+    // Box counts and signature images are stored, but are not searchable text.
+    const signed = await write({
+      id: form.id,
+      templateValues: { "surname:cells": "40", signature1: "data:image/png;base64,AAAA" },
+    });
+    expect(signed.templateValues).toMatchObject({ "surname:cells": "40", signature1: "data:image/png;base64,AAAA" });
+    expect(signed.searchText).not.toContain("data:image");
+    expect(signed.searchText).not.toContain("40");
   });
 
   test("pulls only rows changed since the last sync", async () => {

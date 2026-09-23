@@ -15,6 +15,7 @@ export const syncFolder = v.object({
 export const syncNote = v.object({
   id: v.string(), remoteId: v.string(), folderId: v.string(), title: v.string(),
   excerpt: v.string(), content: v.string(), searchText: v.string(), revision: v.number(),
+  templateKey: v.union(v.string(), v.null()), templateValues: v.record(v.string(), v.string()),
   createdAt: v.number(), updatedAt: v.number(), deleted: v.boolean(), writeId: v.string(),
 });
 export const folderWrite = syncFolder.partial().extend({ id: v.string(), writeId: v.string() });
@@ -56,7 +57,22 @@ export async function noteRecord(ctx: QueryCtx, row: Doc<"notes">): Promise<Sync
   return { id: row.clientId ?? row._id, remoteId: row._id,
     folderId: folder?.clientId ?? row.folderId, title: row.title, excerpt: row.excerpt,
     content: body?.initialContent ?? body?.content ?? "", searchText: body?.searchText ?? "", revision: row.revision, createdAt: row._creationTime,
+    templateKey: row.templateKey ?? null, templateValues: row.templateValues ?? {},
     updatedAt: row.updatedAt, deleted: row.deleted ?? false, writeId: row.lastWriteId ?? "" };
+}
+
+/**
+ * A template write carries only the fields the device actually edited, so two
+ * devices filling different fields of one form both keep their answers. An
+ * empty value clears the field rather than storing a blank entry.
+ */
+function mergeTemplateValues(stored: Record<string, string> | undefined, patch: Record<string, string> | undefined) {
+  const merged = { ...stored };
+  for (const [key, value] of Object.entries(patch ?? {})) {
+    if (value === "") delete merged[key];
+    else merged[key] = value;
+  }
+  return merged;
 }
 
 /** Ancestors of `id` (inclusive), or null when any of them has been deleted. */
@@ -134,6 +150,8 @@ export async function writeNote(ctx: MutationCtx, ownerId: string, patch: Infer<
     const id = await ctx.db.insert("notes", {
       ownerId, clientId: record.id, folderId: folder._id, title: "", excerpt: "",
       revision: 0, updatedAt: Date.now(), deleted: false, lastDeviceId: deviceId,
+      // Fixed when the note is created; a note never changes template later.
+      templateKey: record.templateKey ?? undefined,
     });
     await ctx.db.insert("noteContents", { ownerId, noteId: id, content: "", searchText: "Untitled" });
     row = (await ctx.db.get("notes", id))!;
@@ -144,19 +162,35 @@ export async function writeNote(ctx: MutationCtx, ownerId: string, patch: Infer<
   }
   const body = await ctx.db.query("noteContents").withIndex("by_noteId", q => q.eq("noteId", row._id)).unique();
   if (!body) throw new ConvexError("Note content not found");
-  const edited = record.title !== row.title;
+  const stored = row.templateValues ?? {};
+  const templateValues = mergeTemplateValues(stored, patch.templateValues);
+  const valuesChanged = Object.keys(templateValues).length !== Object.keys(stored).length
+    || Object.entries(templateValues).some(([key, value]) => stored[key] !== value);
+  const edited = record.title !== row.title || valuesChanged;
   if (edited) {
     if (record.title.length > 200) throw new ConvexError("Titles must be 200 characters or fewer");
     if (new TextEncoder().encode(record.content).length > 350_000)
       throw new ConvexError("This note is too large. Split it into smaller notes.");
     if (/<img[^>]+src=["']data:/i.test(record.content))
       throw new ConvexError("Upload images instead of embedding image data");
+    // Room for a few signature images alongside the typed answers.
+    if (new TextEncoder().encode(Object.entries(templateValues).flat().join("")).length > 600_000)
+      throw new ConvexError("This form is too large. Use smaller signature images.");
   }
-  const text = body.content.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+  // Template answers are the searchable body of a form; its editor body is empty.
+  // Layout settings (`field:setting` keys) and images are not answers.
+  const answers = Object.entries(templateValues)
+    .filter(([key, value]) => !key.includes(":") && !value.startsWith("data:"))
+    .map(([, value]) => value);
+  const text = [
+    body.content.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim(),
+    answers.join(" · "),
+  ].filter(Boolean).join(" · ");
   if (edited) await ctx.db.patch("noteContents", body._id, { searchText: `${record.title || "Untitled"} ${text}` });
   // Moves keep the edit revision so they never conflict with concurrent edits.
   await ctx.db.patch("notes", row._id, {
     folderId: folder._id, title: record.title, excerpt: text.slice(0, 200),
+    ...(valuesChanged ? { templateValues } : {}),
     revision: edited ? row.revision + 1 : row.revision, lastWriteId: record.writeId,
     lastDeviceId: deviceId, updatedAt: Date.now(),
   });

@@ -1,11 +1,11 @@
 "use client";
 
-import { useWorkspaceRouter as useRouter } from "@/state/navigation";
 import { useState, type ReactElement } from "react";
 import {
   FilePlusIcon,
   FolderPlusIcon,
   FolderInputIcon,
+  LayoutTemplateIcon,
   MoreHorizontalIcon,
   PencilIcon,
   Trash2Icon,
@@ -21,9 +21,11 @@ import { CreateFolderDialog } from "./create-folder-dialog";
 import { DeleteItemDialog } from "./delete-item-dialog";
 import { NameDialog } from "./name-dialog";
 import { MoveItemDialog } from "./move-item-dialog";
+import { TemplatePickerDialog } from "./template-picker-dialog";
+import { useCreateNote } from "@/hooks/use-create-note";
 import { useWorkspace, type WorkspaceItem } from "./workspace-provider";
 
-type Dialog = "new-folder" | "rename" | "move" | "delete" | null;
+type Dialog = "new-template" | "new-folder" | "rename" | "move" | "delete" | null;
 
 export function ItemActionsMenu({
   item,
@@ -34,10 +36,8 @@ export function ItemActionsMenu({
   trigger: ReactElement;
   align?: "start" | "end";
 }) {
-  const router = useRouter();
-  const { createNote, renameFolder, updateNote } = useWorkspace();
-  const [error, setError] = useState<string | null>(null);
-  const [pending, setPending] = useState(false);
+  const { renameFolder, updateNote } = useWorkspace();
+  const createNote = useCreateNote();
   const [dialog, setDialog] = useState<Dialog>(null);
   const isFolder = item.kind === "folder";
   const name = item.kind === "folder" ? item.folder.name : item.note.title;
@@ -49,11 +49,6 @@ export function ItemActionsMenu({
 
   return (
     <>
-      {error && (
-        <p role="alert" className="text-sm text-destructive">
-          {error}
-        </p>
-      )}
       <DropdownMenu>
         <DropdownMenuTrigger
           render={trigger}
@@ -65,22 +60,7 @@ export function ItemActionsMenu({
           {item.kind === "folder" && (
             <>
               <DropdownMenuItem
-                disabled={pending}
-                onClick={async () => {
-                  setPending(true);
-                  setError(null);
-                  try {
-                    router.push(`/notes/${await createNote(item.folder.id)}`);
-                  } catch (cause) {
-                    setError(
-                      cause instanceof Error
-                        ? cause.message
-                        : "Unable to create note",
-                    );
-                  } finally {
-                    setPending(false);
-                  }
-                }}
+                onClick={() => void createNote(item.folder.id)}
               >
                 <FilePlusIcon />
                 New note
@@ -88,6 +68,10 @@ export function ItemActionsMenu({
               <DropdownMenuItem onClick={() => setDialog("new-folder")}>
                 <FolderPlusIcon />
                 New folder
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => setDialog("new-template")}>
+                <LayoutTemplateIcon />
+                New from template…
               </DropdownMenuItem>
               <DropdownMenuSeparator />
             </>
@@ -111,10 +95,16 @@ export function ItemActionsMenu({
       </DropdownMenu>
 
       {item.kind === "folder" && (
-        <CreateFolderDialog
-          parentId={item.folder.id}
-          {...dialogProps("new-folder")}
-        />
+        <>
+          <CreateFolderDialog
+            parentId={item.folder.id}
+            {...dialogProps("new-folder")}
+          />
+          <TemplatePickerDialog
+            folderId={item.folder.id}
+            {...dialogProps("new-template")}
+          />
+        </>
       )}
       <NameDialog
         {...dialogProps("rename")}

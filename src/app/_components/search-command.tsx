@@ -9,7 +9,7 @@ import {
   CommandList,
   CommandGroup,
 } from "@/components/ui/command";
-import { FileTextIcon, FolderIcon } from "lucide-react";
+import { FileTextIcon, FolderIcon, LayoutTemplateIcon } from "lucide-react";
 import { useValue } from "@legendapp/state/react";
 import { useWorkspace, WorkspaceGate } from "./workspace-provider";
 import { serializeWorkspaceParams } from "@/lib/search-params/workspace";
@@ -94,7 +94,11 @@ function PaletteResults({ onClose }: { onClose: () => void }) {
                 const title = isFolder
                   ? item.folder.name
                   : item.note.title || "Untitled";
-                const Icon = isFolder ? FolderIcon : FileTextIcon;
+                const Icon = isFolder
+                  ? FolderIcon
+                  : item.note.templateKey
+                    ? LayoutTemplateIcon
+                    : FileTextIcon;
                 return (
                   <CommandItem
                     key={`${item.kind}:${id}`}

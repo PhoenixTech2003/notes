@@ -60,6 +60,9 @@ function hasPending(sync$: ReturnType<typeof syncState>) {
 // no error to retry from, so every write gives up and tries again later.
 const WRITE_TIMEOUT_MS = 15_000;
 
+/** Namespaces template answers inside a note's persisted field intents. */
+const TEMPLATE_FIELD_PREFIX = "templateValue:";
+
 export function createWorkspace(client: ConvexReactClient, userId: string, options: { writeTimeoutMs?: number } = {}) {
   const device = deviceId();
   const writeTimeout = options.writeTimeoutMs ?? WRITE_TIMEOUT_MS;
@@ -90,10 +93,23 @@ export function createWorkspace(client: ConvexReactClient, userId: string, optio
     for (const [key, value] of Object.entries(fields)) pending[key] = { token: crypto.randomUUID(), value };
     intents$[id].set(pending);
   }
+  /**
+   * A write is identified by the exact set of intents it carries, so a delayed
+   * retry deduplicates while a later edit does not. The tokens are folded
+   * together rather than concatenated, because a long template form can hold
+   * dozens of pending fields and `writeId` is an indexed server field.
+   */
   function intent(id: string) {
     const fields = structuredClone(intents$[id].peek() ?? {});
-    const writeId = `${id}:${Object.keys(fields).sort().map(key => fields[key].token).join(":")}`;
-    return { fields, writeId };
+    const keys = Object.keys(fields);
+    const folded = new Uint8Array(16);
+    for (const key of keys) {
+      const hex = fields[key].token.replace(/-/g, "");
+      for (let byte = 0; byte < folded.length; byte++)
+        folded[byte] ^= parseInt(hex.slice(byte * 2, byte * 2 + 2), 16) || 0;
+    }
+    const digest = Array.from(folded, byte => byte.toString(16).padStart(2, "0")).join("");
+    return { fields, writeId: `${id}:${keys.length}:${digest}` };
   }
   function acknowledge(id: string, fields: Record<string, Intent>) {
     for (const [key, field] of Object.entries(fields)) {
@@ -182,9 +198,16 @@ export function createWorkspace(client: ConvexReactClient, userId: string, optio
     return serial(record.id, async () => {
       await when(ready$);
       const { fields, writeId } = intent(record.id);
+      // Each edited template field is its own intent, so the server merges
+      // per field and two devices filling different fields both keep theirs.
+      const templateValues = Object.entries(fields)
+        .filter(([key]) => key.startsWith(TEMPLATE_FIELD_PREFIX))
+        .map(([key, field]) => [key.slice(TEMPLATE_FIELD_PREFIX.length), field.value as string] as const);
       const patch = { id: record.id, writeId,
         ...(fields.title ? { title: fields.title.value as string } : {}),
         ...(fields.folderId ? { folderId: fields.folderId.value as string } : {}),
+        ...(fields.templateKey ? { templateKey: fields.templateKey.value as string | null } : {}),
+        ...(templateValues.length ? { templateValues: Object.fromEntries(templateValues) } : {}),
         ...(fields.deleted ? { deleted: fields.deleted.value as boolean } : {}) };
       const saved = await withTimeout(client.mutation(api.global.mutations.syncNoteWrite, { record: patch, deviceId: device }));
       acknowledge(record.id, fields);
@@ -246,6 +269,15 @@ export function createWorkspace(client: ConvexReactClient, userId: string, optio
     intend(id, changes);
     notes$[id].set({ ...notes$[id].peek(), ...changes, writeId: crypto.randomUUID() });
   }
+  /** Merges answers into a template note. An empty string clears a field. */
+  function patchNoteTemplateValues(id: string, values: Record<string, string>) {
+    const current = note(id);
+    if (!current.templateKey) throw new Error("This note was not created from a template");
+    intend(id, Object.fromEntries(Object.entries(values).map(([key, value]) => [`${TEMPLATE_FIELD_PREFIX}${key}`, value])));
+    const merged = { ...current.templateValues, ...values };
+    for (const key of Object.keys(values)) if (merged[key] === "") delete merged[key];
+    notes$[id].set({ ...current, templateValues: merged, writeId: crypto.randomUUID() });
+  }
   const actions = {
     async createFolder(name: string, parentId: string | null) {
       if (parentId) folder(parentId);
@@ -266,14 +298,18 @@ export function createWorkspace(client: ConvexReactClient, userId: string, optio
       patchFolder(id, { parentId });
     },
     async deleteFolder(id: string) { patchFolder(id, { deleted: true }); },
-    async createNote(folderId: string) {
+    /** `templateKey` seeds a form note; a blank note leaves it unset. */
+    async createNote(folderId: string, options: { templateKey?: string; title?: string } = {}) {
       folder(folderId);
       const id = crypto.randomUUID();
-      intend(id, { title: "", folderId });
-      notes$[id].set({ id, remoteId: "", folderId, title: "", content: "", searchText: "", excerpt: "", revision: 0, createdAt: Date.now(), updatedAt: Date.now(), deleted: false, writeId: crypto.randomUUID() });
+      const title = options.title ? validateName(options.title) : "";
+      const templateKey = options.templateKey ?? null;
+      intend(id, { title, folderId, ...(templateKey ? { templateKey } : {}) });
+      notes$[id].set({ id, remoteId: "", folderId, title, content: "", searchText: "", excerpt: "", revision: 0, templateKey, templateValues: {}, createdAt: Date.now(), updatedAt: Date.now(), deleted: false, writeId: crypto.randomUUID() });
       return id;
     },
     async updateNote(id: string, changes: { title?: string }) { patchNote(id, changes); },
+    async updateNoteTemplateValues(id: string, values: Record<string, string>) { patchNoteTemplateValues(id, values); },
     async moveNote(id: string, folderId: string) { folder(folderId); patchNote(id, { folderId }); },
     async deleteNote(id: string) { patchNote(id, { deleted: true }); },
 
@@ -284,7 +320,7 @@ export function createWorkspace(client: ConvexReactClient, userId: string, optio
       const query = text.trim().toLocaleLowerCase();
       return [
         ...Object.values(folders$.get()).filter(f => getTrail(f.id).length && (!query || f.name.toLocaleLowerCase().includes(query))).map(folder => ({ kind: "folder" as const, folder })),
-        ...Object.values(notes$.get()).filter(n => !n.deleted && getTrail(n.folderId).length && (!query || `${n.title} ${n.searchText}`.toLocaleLowerCase().includes(query))).map(note => ({ kind: "note" as const, note })),
+        ...Object.values(notes$.get()).filter(n => !n.deleted && getTrail(n.folderId).length && (!query || `${n.title} ${n.searchText} ${Object.entries(n.templateValues ?? {}).filter(([key, value]) => !key.includes(":") && !value.startsWith("data:")).map(([, value]) => value).join(" ")}`.toLocaleLowerCase().includes(query))).map(note => ({ kind: "note" as const, note })),
       ].sort((a, b) => (b.kind === "folder" ? b.folder.updatedAt : b.note.updatedAt) - (a.kind === "folder" ? a.folder.updatedAt : a.note.updatedAt));
     },
     /** Pulls anything outstanding: on reconnect, or on returning to the app. */

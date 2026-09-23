@@ -2,7 +2,7 @@
 
 import { WorkspaceLink as Link } from "@/state/navigation";
 import { formatDistanceToNowStrict } from "date-fns";
-import { FileTextIcon, FolderIcon } from "lucide-react";
+import { FileTextIcon, FolderIcon, LayoutTemplateIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Item,
@@ -51,7 +51,12 @@ function ContentRow({
 }) {
   const record = getItemRecord(item);
   const isRecent = context === "recent";
-  const Icon = item.kind === "folder" ? FolderIcon : FileTextIcon;
+  const Icon =
+    item.kind === "folder"
+      ? FolderIcon
+      : item.note.templateKey
+        ? LayoutTemplateIcon
+        : FileTextIcon;
   const href = `/${item.kind === "folder" ? "folders" : "notes"}/${record.id}`;
   const title =
     item.kind === "folder" ? item.folder.name : item.note.title || "Untitled";

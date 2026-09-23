@@ -21,4 +21,8 @@ export const noteFields = {
   revision: v.number(),
   contentVersion: v.optional(v.number()),
   deleted: v.optional(v.boolean()),
+  // Notes created from a template keep their key and their captured field
+  // values here; the Automerge body stays empty for them.
+  templateKey: v.optional(v.string()),
+  templateValues: v.optional(v.record(v.string(), v.string())),
 };

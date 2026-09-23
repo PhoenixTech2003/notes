@@ -17,6 +17,29 @@ Folders and notes retain deletion tombstones so delayed writes cannot resurrect
 removed items. Bodies, editor changes and attachments are cleaned up in bounded
 scheduled jobs. Image uploads remain online-only, with a 5 MB limit.
 
+## Templates
+
+A template is a printed form: its original PDF, a rendered image per page and a
+map of its editable spots in PDF points (`src/lib/templates/`). Choosing one
+creates an ordinary note carrying `templateKey`, so it inherits listing,
+renaming, moving, deletion and tombstones unchanged. The note opens the page
+images with inputs positioned over the printed boxes and lines, and
+"Download PDF" writes the answers onto the original with pdf-lib at the same
+coordinates.
+
+Answers live in `notes.templateValues` and sync as metadata, not as editor
+content, so a template note never opens an Automerge document. Each answered
+field is its own persisted intent, and Convex merges per field: two devices
+filling different fields of one form both keep their answers, while competing
+answers to the same field resolve to the last accepted write. An empty value
+clears its field. Answers feed the note's excerpt and search text.
+
+Keys of the form `field:setting` hold layout choices rather than answers, such
+as `surname:cells` when a box row is widened (up to twice its printed boxes;
+narrower boxes are redrawn over the printed ones). Signatures are typed text or
+a drawn/uploaded PNG stored as a data URL. Settings and images are kept out of
+search text, and a form's stored values are capped at 600 KB.
+
 ## Editor content
 
 `src/state/note-document.ts` owns an Automerge document per note, persisted through

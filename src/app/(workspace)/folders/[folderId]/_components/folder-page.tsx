@@ -1,8 +1,6 @@
 "use client";
 
-import { useWorkspaceRouter as useRouter } from "@/state/navigation";
-import { useState, useTransition } from "react";
-import { FilePlusIcon, FolderOpenIcon, FolderPlusIcon } from "lucide-react";
+import { FolderOpenIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Empty,
@@ -12,13 +10,12 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@/components/ui/empty";
-import { Spinner } from "@/components/ui/spinner";
 import { useValue } from "@legendapp/state/react";
 import { pluralize } from "@/lib/utils";
-import { CreateFolderDialog } from "../../../../_components/create-folder-dialog";
 import { FolderContents } from "../../../../_components/folder-contents";
 import { ItemActionsMenu } from "../../../../_components/item-actions-menu";
 import { ItemNotFound } from "../../../../_components/item-not-found";
+import { NewItemMenu } from "../../../../_components/new-item-menu";
 import { WorkspaceHeader } from "../../../../_components/workspace-header";
 import {
   toWorkspaceItems,
@@ -26,56 +23,19 @@ import {
 } from "../../../../_components/workspace-provider";
 
 export function FolderPage({ folderId }: { folderId: string }) {
-  const { createNote, store } = useWorkspace();
+  const { store } = useWorkspace();
   const data = useValue(() => ({
     trail: store.getTrail(folderId),
     folders: Object.values(store.folders$.get()).filter(f => !f.deleted && f.parentId === folderId),
     notes: Object.values(store.notes$.get()).filter(n => !n.deleted && n.folderId === folderId),
   }));
-  const router = useRouter();
-  const [navigating, startNavigating] = useTransition();
-  const [creating, setCreating] = useState(false);
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const folder = data.trail.at(-1);
   if (!folder) return <ItemNotFound kind="folder" />;
   const childFolders = data.folders;
   const childNotes = data.notes;
   const isEmpty = childFolders.length === 0 && childNotes.length === 0;
-  const creatingNote = pending || navigating;
 
-  const actions = (
-    <div className="flex gap-2">
-      <Button
-        disabled={creatingNote}
-        onClick={async () => {
-          setPending(true);
-          setError(null);
-          try {
-            const noteId = await createNote(folder.id);
-            startNavigating(() => router.push(`/notes/${noteId}`));
-          } catch (cause) {
-            setError(
-              cause instanceof Error ? cause.message : "Unable to create note",
-            );
-          } finally {
-            setPending(false);
-          }
-        }}
-      >
-        {creatingNote ? (
-          <Spinner data-icon="inline-start" />
-        ) : (
-          <FilePlusIcon data-icon="inline-start" />
-        )}
-        New note
-      </Button>
-      <Button variant="outline" onClick={() => setCreating(true)}>
-        <FolderPlusIcon data-icon="inline-start" />
-        New folder
-      </Button>
-    </div>
-  );
+  const actions = <NewItemMenu folderId={folder.id} />;
 
   return (
     <>
@@ -103,11 +63,6 @@ export function FolderPage({ folderId }: { folderId: string }) {
             {!isEmpty && actions}
           </div>
 
-          {error && (
-            <p role="alert" className="text-destructive">
-              {error}
-            </p>
-          )}
           <div>
             {isEmpty ? (
               <Empty className="border py-16">
@@ -117,7 +72,7 @@ export function FolderPage({ folderId }: { folderId: string }) {
                   </EmptyMedia>
                   <EmptyTitle>This folder is empty</EmptyTitle>
                   <EmptyDescription>
-                    Add a note, or a folder to group notes further.
+                    Add a note, a folder, or a note from a template.
                   </EmptyDescription>
                 </EmptyHeader>
                 <EmptyContent>{actions}</EmptyContent>
@@ -131,12 +86,6 @@ export function FolderPage({ folderId }: { folderId: string }) {
           </div>
         </div>
       </div>
-
-      <CreateFolderDialog
-        parentId={folder.id}
-        open={creating}
-        onOpenChange={setCreating}
-      />
     </>
   );
 }
