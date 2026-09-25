@@ -15,21 +15,30 @@ export const attachImage = internalMutation({
   },
 });
 
-export const appendContentChange = mutation({
-  args: { noteId: v.id("notes"), data: v.bytes() },
-  returns: v.number(),
-  handler: async (ctx, { noteId, data }) => {
+// Appends a batch of Automerge changes in order. Returns each change's sequence;
+// retried changes are deduplicated by hash and return their existing sequence.
+export const appendContentChanges = mutation({
+  args: { noteId: v.id("notes"), changes: v.array(v.bytes()) },
+  returns: v.array(v.number()),
+  handler: async (ctx, { noteId, changes }) => {
     const note = await ownedNote(ctx, await owner(ctx), noteId);
-    if (data.byteLength > 500_000) throw new ConvexError("This edit is too large. Insert smaller sections.");
-    const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", data));
-    const hash = Array.from(digest, byte => byte.toString(16).padStart(2, "0")).join("");
-    const existing = await ctx.db.query("noteChanges")
-      .withIndex("by_noteId_and_hash", q => q.eq("noteId", noteId).eq("hash", hash)).unique();
-    if (existing) return existing.sequence;
-    const sequence = (note.contentVersion ?? 0) + 1;
-    await ctx.db.insert("noteChanges", { noteId, data, hash, sequence });
-    await ctx.db.patch("notes", noteId, { contentVersion: sequence });
-    return sequence;
+    if (changes.length > 1000 || changes.reduce((total, data) => total + data.byteLength, 0) > 4_000_000)
+      throw new ConvexError("Too many edits in one save. Try again.");
+    let version = note.contentVersion ?? 0;
+    const sequences: number[] = [];
+    for (const data of changes) {
+      if (data.byteLength > 500_000) throw new ConvexError("This edit is too large. Insert smaller sections.");
+      const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", data));
+      const hash = Array.from(digest, byte => byte.toString(16).padStart(2, "0")).join("");
+      const existing = await ctx.db.query("noteChanges")
+        .withIndex("by_noteId_and_hash", q => q.eq("noteId", noteId).eq("hash", hash)).unique();
+      if (existing) { sequences.push(existing.sequence); continue; }
+      version += 1;
+      await ctx.db.insert("noteChanges", { noteId, data, hash, sequence: version });
+      sequences.push(version);
+    }
+    if (version !== (note.contentVersion ?? 0)) await ctx.db.patch("notes", noteId, { contentVersion: version });
+    return sequences;
   },
 });
 
