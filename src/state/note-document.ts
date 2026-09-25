@@ -86,24 +86,36 @@ export async function openNoteDocument(client: ConvexReactClient, workspace: Wor
     try {
       const remoteId = note.remoteId as Id<"notes">;
       // Always pull before sending; only operations absent from the server are uploaded.
+      let pulled = false;
       while (true) {
         const rows = await request(client.query(api.note.queries.contentChanges, { noteId: remoteId, after: sequence }));
         if (stopped) return;
         if (!rows.length) break;
         status$.saving.set(true);
         remote = A.applyChanges(remote, rows.map(row => new Uint8Array(row.data)))[0];
-        handle.update(local => A.merge(local, A.clone(remote)));
         sequence = rows[rows.length - 1].sequence;
+        pulled = true;
       }
+      if (pulled) handle.update(local => A.merge(local, A.clone(remote)));
       await repo.flush([documentId]);
       if (autosave$.peek() || manualSave) {
         const changes = A.getChanges(remote, handle.doc()!);
-        for (const change of changes) {
-          await request(client.mutation(api.note.mutations.appendContentChange, { noteId: remoteId, data: new Uint8Array(change).buffer }));
+        for (let start = 0; start < changes.length;) {
+          const batch: Uint8Array[] = [];
+          for (let bytes = 0; start < changes.length && batch.length < 500 && (!batch.length || bytes + changes[start].byteLength <= 1_000_000); start++) {
+            bytes += changes[start].byteLength;
+            batch.push(changes[start]);
+          }
+          const sequences = await request(client.mutation(api.note.mutations.appendContentChanges, {
+            noteId: remoteId, changes: batch.map(change => new Uint8Array(change).buffer),
+          }));
           if (stopped) return;
-          remote = A.applyChanges(remote, [change])[0];
+          remote = A.applyChanges(remote, batch)[0];
+          // When the server stored exactly this batch right after our last pull,
+          // there is nothing new to download; otherwise pull again to catch up.
+          if (sequences.every((value, index) => value === sequence + 1 + index)) sequence += sequences.length;
+          else again = true;
         }
-        if (changes.length) again = true;
         manualSave = false;
       }
       status$.pending.set(hasPendingChanges());
@@ -125,7 +137,8 @@ export async function openNoteDocument(client: ConvexReactClient, workspace: Wor
       // Confirmation/projection are part of the same save, including the
       // scheduled gap between passes. Idle subscription checks stay quiet.
       if (!again || status$.error.peek() || !workspace.ready$.peek()) status$.saving.set(false);
-      if (again && !stopped) { again = false; clearTimeout(timer); timer = setTimeout(() => void sync(), 1500); }
+      // Back off only after a failure; follow-up passes otherwise run promptly.
+      if (again && !stopped) { again = false; clearTimeout(timer); timer = setTimeout(() => void sync(), status$.error.peek() ? 1500 : 400); }
     }
   }
   await repo.flush([documentId]);

@@ -28,8 +28,15 @@ export const contentChanges = query({
   returns: v.array(v.object({ hash: v.string(), sequence: v.number(), data: v.bytes() })),
   handler: async (ctx, { noteId, after }) => {
     await ownedNote(ctx, await owner(ctx), noteId);
-    const rows = await ctx.db.query("noteChanges")
-      .withIndex("by_noteId_and_sequence", q => q.eq("noteId", noteId).gt("sequence", after)).take(16);
-    return rows.map(({ hash, sequence, data }) => ({ hash, sequence, data }));
+    // Page by bytes as well as rows: single changes can be up to 500 KB.
+    const rows: { hash: string; sequence: number; data: ArrayBuffer }[] = [];
+    let bytes = 0;
+    for await (const { hash, sequence, data } of ctx.db.query("noteChanges")
+      .withIndex("by_noteId_and_sequence", q => q.eq("noteId", noteId).gt("sequence", after))) {
+      rows.push({ hash, sequence, data });
+      bytes += data.byteLength;
+      if (rows.length >= 256 || bytes >= 2_000_000) break;
+    }
+    return rows;
   },
 });
