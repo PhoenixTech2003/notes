@@ -1,8 +1,19 @@
 diff --git a/dist/pmToAm.js b/dist/pmToAm.js
-index 9f2800b20bc6eb048a7b540d77abe6a07fe1f07b..28a1b42c472ccff01a2a338952552abca94b6e55 100644
+index 9f2800b20bc6eb048a7b540d77abe6a07fe1f07b..187f10f889ad92a1455375dd7faebe0ceeb27327 100644
 --- a/dist/pmToAm.js
 +++ b/dist/pmToAm.js
-@@ -46,6 +46,21 @@ doc, pmDoc, path) {
+@@ -27,7 +27,9 @@ doc, pmDoc, path) {
+             throw new Error("Could not apply step to document");
+         }
+         pmDoc = nextDoc;
+-        spans = automerge.spans(doc, path);
++        // Only a following step needs spans for the changed document.
++        if (step !== steps[steps.length - 1])
++            spans = automerge.spans(doc, path);
+     }
+     flushMarks();
+ }
+@@ -46,6 +48,24 @@ doc, pmDoc, path) {
  }
  // eslint-disable-next-line @typescript-eslint/no-explicit-any
  function replaceStep(adapter, spans, step, doc, field, pmDoc) {
@@ -21,6 +32,143 @@ index 9f2800b20bc6eb048a7b540d77abe6a07fe1f07b..28a1b42c472ccff01a2a338952552abc
 +            return;
 +        }
 +    }
++    if (splitStep(adapter, spans, step, doc, field, pmDoc)) {
++        return;
++    }
      if (step.slice.content.childCount === 1 &&
          step.slice.content.firstChild?.isText) {
          // This is a text insertion or deletion
+@@ -77,6 +97,58 @@ function replaceStep(adapter, spans, step, doc, field, pmDoc) {
+     const newSpans = pmNodeToSpans(adapter, applied);
+     automerge.updateSpans(doc, field, newSpans, adapter.updateSpansConfig());
+ }
++// Enter closes and reopens `depth` empty nodes at a caret. Insert only the new
++// block markers rather than diffing the whole document with updateSpans.
++function splitStep(adapter, spans, step, doc, field, pmDoc) {
++    const { content, openStart: depth, openEnd } = step.slice;
++    if (step.from !== step.to || depth < 1 || openEnd !== depth || content.childCount !== 2) {
++        return false;
++    }
++    const $pos = pmDoc.resolve(step.from);
++    if (!$pos.parent.isTextblock || $pos.depth < depth) {
++        return false;
++    }
++    for (let node of [content.firstChild, content.lastChild]) {
++        for (let level = 1; level < depth; level++) {
++            if (node.childCount !== 1) {
++                return false;
++            }
++            node = node.firstChild;
++        }
++        if (!node.isTextblock || node.childCount !== 0) {
++            return false;
++        }
++    }
++    const range = pmRangeToAmRange(adapter, spans, { from: step.from, to: step.to });
++    const applied = step.apply(pmDoc).doc;
++    if (range == null || applied == null) {
++        return false;
++    }
++    // Count markers (blocks and embeds) before the caret; the new markers follow them.
++    let index = 0;
++    let before = 0;
++    let total = 0;
++    for (const span of spans) {
++        if (span.type === "block") {
++            total++;
++            if (index < range.start) {
++                before++;
++            }
++            index++;
++        }
++        else {
++            index += span.value.length;
++        }
++    }
++    const markers = pmNodeToSpans(adapter, applied).filter(span => span.type === "block");
++    if (markers.length !== total + depth) {
++        return false;
++    }
++    for (let offset = 0; offset < depth; offset++) {
++        automerge.splitBlock(doc, field, range.start + offset, markers[before + offset].value);
++    }
++    return true;
++}
+ function replaceAroundStep(adapter, step, 
+ // eslint-disable-next-line @typescript-eslint/no-explicit-any
+ doc, pmDoc, field) {
+diff --git a/dist/syncPlugin.js b/dist/syncPlugin.js
+index 2ca0286c3b6674cb86fcd82ce95af769bb9a628f..c2c3e28205429dde4c22ab3cce4af416a118ad7b 100644
+--- a/dist/syncPlugin.js
++++ b/dist/syncPlugin.js
+@@ -7,8 +7,29 @@ import { patchesToTr } from "./patchesToTr.js";
+ import { ChangeSet } from "prosemirror-changeset";
+ import { isArrayEqual } from "./utils.js";
+ export const syncPluginKey = new PluginKey("automerge-sync");
++// amToPm/patchSpans mutate spans and nested block values in place; keep the
++// cached copy intact. Automerge scalar wrappers are immutable and shared.
++function cloneSpanValue(value) {
++    if (Array.isArray(value))
++        return value.map(cloneSpanValue);
++    if (value != null && Object.getPrototypeOf(value) === Object.prototype) {
++        return Object.fromEntries(Object.entries(value).map(([key, v]) => [key, cloneSpanValue(v)]));
++    }
++    return value;
++}
+ export const syncPlugin = ({ adapter, handle, path, }) => {
+     let ignoreTr = false;
++    // am.spans walks the whole document, so every call costs O(note size). Cache
++    // it per immutable doc so each edit needs at most one fresh walk.
++    const spansCache = new WeakMap();
++    const cachedSpans = (doc) => {
++        let spans = spansCache.get(doc);
++        if (spans == null) {
++            spans = am.spans(doc, path);
++            spansCache.set(doc, spans);
++        }
++        return spans;
++    };
+     const plugin = new Plugin({
+         key: syncPluginKey,
+         view: view => {
+@@ -42,12 +63,12 @@ export const syncPlugin = ({ adapter, handle, path, }) => {
+                 return undefined;
+             const docBefore = handle.doc();
+             const headsBefore = am.getHeads(docBefore);
+-            const spansBefore = am.spans(docBefore, path);
++            const spansBefore = cachedSpans(docBefore);
+             // Apply transactions to the automerge doc
+             ignoreTr = true;
+             handle.change((doc) => {
+-                for (const tx of transactions) {
+-                    const spans = am.spans(doc, path);
++                for (const [index, tx] of transactions.entries()) {
++                    const spans = index === 0 ? spansBefore : am.spans(doc, path);
+                     pmToAm(adapter, spans, tx.steps, doc, tx.docs[0], path);
+                 }
+             });
+@@ -55,14 +76,13 @@ export const syncPlugin = ({ adapter, handle, path, }) => {
+             //eslint-disable-next-line @typescript-eslint/no-non-null-assertion
+             const docAfter = handle.doc();
+             const headsAfter = am.getHeads(docAfter);
+-            const spansAfter = am.spans(docAfter, path);
+             // Ignore if nothing changed.
+             if (isArrayEqual(headsBefore, headsAfter))
+                 return undefined;
+             // Check if ProseMirror doc matches the AutoMerge doc
+             // by comparing changesets between the two transactions.
+             const patches = am.diff(docAfter, headsBefore, headsAfter);
+-            const tx = amToPm(adapter, spansBefore, patches, path, oldState.tr);
++            const tx = amToPm(adapter, cloneSpanValue(spansBefore), patches, path, oldState.tr);
+             let amChangeSet = ChangeSet.create(oldState.doc);
+             amChangeSet = amChangeSet.addSteps(oldState.doc, tx.mapping.maps, undefined);
+             let pmChangeSet = ChangeSet.create(oldState.doc);
+@@ -92,7 +112,7 @@ export const syncPlugin = ({ adapter, handle, path, }) => {
+             //
+             // We now need to fix up the ProseMirror document to match this
+             // Replace the diff range in ProseMirror doc from the AutoMerge doc.
+-            const doc = pmDocFromSpans(adapter, spansAfter);
++            const doc = pmDocFromSpans(adapter, cachedSpans(docAfter));
+             const slice = doc.slice(diff.from, diff.to);
+             const tr = state.tr;
+             tr.replace(diff.from, diff.to, slice);
