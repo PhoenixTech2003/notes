@@ -209,11 +209,28 @@ describe("Automerge block splits", () => {
       ),
     );
     const middle = textPosition(instance.state.doc, `Paragraph 250: ${"Long note text. ".repeat(10)}`);
-    for (let i = 0; i < 5; i++) enter(instance, middle + 5 + i * 2);
+    for (let i = 0; i < 50; i++) enter(instance, middle + 5 + i * 2);
     enter(instance, instance.state.doc.content.size - 1);
-    expect(instance.state.doc.childCount).toBe(506);
+    expect(instance.state.doc.childCount).toBe(551);
     expect(instance.fullDiff).not.toHaveBeenCalled();
     instance.verify();
+  });
+
+  test("keeps cached spans correct across splits, marks, joins and undo/redo", () => {
+    const instance = editor([paragraph("😀alpha"), paragraph("omega")]);
+    for (let i = 0; i < 8; i++) {
+      instance.dispatch(instance.state.tr.insertText("x", 3));
+      instance.dispatch(instance.state.tr.addMark(3, 5, instance.state.schema.marks.bold.create()));
+      enter(instance, 4);
+      instance.verify();
+      instance.dispatch(instance.state.tr.delete(4, 6));
+      instance.dispatch(instance.state.tr.removeMark(3, 5, instance.state.schema.marks.bold));
+      instance.verify();
+      expect(undo(instance.state, (tr) => instance.dispatch(tr))).toBe(true);
+      instance.verify();
+      expect(redo(instance.state, (tr) => instance.dispatch(tr))).toBe(true);
+      instance.verify();
+    }
   });
 
   test.each([
