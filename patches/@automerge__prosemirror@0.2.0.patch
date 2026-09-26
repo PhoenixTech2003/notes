@@ -98,10 +98,15 @@ index 9f2800b20bc6eb048a7b540d77abe6a07fe1f07b..187f10f889ad92a1455375dd7faebe0c
  // eslint-disable-next-line @typescript-eslint/no-explicit-any
  doc, pmDoc, field) {
 diff --git a/dist/syncPlugin.js b/dist/syncPlugin.js
-index 2ca0286c3b6674cb86fcd82ce95af769bb9a628f..c2c3e28205429dde4c22ab3cce4af416a118ad7b 100644
+index 2ca0286c3b6674cb86fcd82ce95af769bb9a628f..49e8f2cdf8182f1322ad71934b6f24961d2655f9 100644
 --- a/dist/syncPlugin.js
 +++ b/dist/syncPlugin.js
-@@ -7,8 +7,29 @@ import { patchesToTr } from "./patchesToTr.js";
+@@ -3,12 +3,34 @@ import * as am from "@automerge/automerge/slim";
+ import pmToAm from "./pmToAm.js";
+ import amToPm from "./amToPm.js";
+ import { pmDocFromSpans } from "./traversal.js";
++import { patchSpans } from "./maintainSpans.js";
+ import { patchesToTr } from "./patchesToTr.js";
  import { ChangeSet } from "prosemirror-changeset";
  import { isArrayEqual } from "./utils.js";
  export const syncPluginKey = new PluginKey("automerge-sync");
@@ -131,7 +136,7 @@ index 2ca0286c3b6674cb86fcd82ce95af769bb9a628f..c2c3e28205429dde4c22ab3cce4af416
      const plugin = new Plugin({
          key: syncPluginKey,
          view: view => {
-@@ -42,12 +63,12 @@ export const syncPlugin = ({ adapter, handle, path, }) => {
+@@ -42,12 +64,12 @@ export const syncPlugin = ({ adapter, handle, path, }) => {
                  return undefined;
              const docBefore = handle.doc();
              const headsBefore = am.getHeads(docBefore);
@@ -147,7 +152,7 @@ index 2ca0286c3b6674cb86fcd82ce95af769bb9a628f..c2c3e28205429dde4c22ab3cce4af416
                      pmToAm(adapter, spans, tx.steps, doc, tx.docs[0], path);
                  }
              });
-@@ -55,14 +76,13 @@ export const syncPlugin = ({ adapter, handle, path, }) => {
+@@ -55,14 +77,21 @@ export const syncPlugin = ({ adapter, handle, path, }) => {
              //eslint-disable-next-line @typescript-eslint/no-non-null-assertion
              const docAfter = handle.doc();
              const headsAfter = am.getHeads(docAfter);
@@ -159,11 +164,19 @@ index 2ca0286c3b6674cb86fcd82ce95af769bb9a628f..c2c3e28205429dde4c22ab3cce4af416
              // by comparing changesets between the two transactions.
              const patches = am.diff(docAfter, headsBefore, headsAfter);
 -            const tx = amToPm(adapter, spansBefore, patches, path, oldState.tr);
++            // Carry the span cache forward using the exact Automerge patches.
++            // Otherwise the next keystroke decodes the entire CRDT again, even
++            // though the previous transaction already told us what changed.
++            // Keep this separate from amToPm, which also mutates its input.
++            const spansAfter = cloneSpanValue(spansBefore);
++            for (const patch of patches)
++                patchSpans(path, spansAfter, patch);
++            spansCache.set(docAfter, spansAfter);
 +            const tx = amToPm(adapter, cloneSpanValue(spansBefore), patches, path, oldState.tr);
              let amChangeSet = ChangeSet.create(oldState.doc);
              amChangeSet = amChangeSet.addSteps(oldState.doc, tx.mapping.maps, undefined);
              let pmChangeSet = ChangeSet.create(oldState.doc);
-@@ -92,7 +112,7 @@ export const syncPlugin = ({ adapter, handle, path, }) => {
+@@ -92,7 +121,7 @@ export const syncPlugin = ({ adapter, handle, path, }) => {
              //
              // We now need to fix up the ProseMirror document to match this
              // Replace the diff range in ProseMirror doc from the AutoMerge doc.
