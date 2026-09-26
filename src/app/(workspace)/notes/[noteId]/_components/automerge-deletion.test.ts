@@ -2,8 +2,10 @@
 import { describe, expect, test, vi } from "vitest";
 import * as A from "@automerge/automerge";
 import { getSchema } from "@tiptap/core";
-import { EditorState } from "@tiptap/pm/state";
+import { EditorState, TextSelection } from "@tiptap/pm/state";
 import { history, undo, redo } from "@tiptap/pm/history";
+import { splitBlock } from "@tiptap/pm/commands";
+import { splitListItem } from "@tiptap/pm/schema-list";
 import {
   pmDocFromSpans,
   pmNodeToSpans,
@@ -184,6 +186,120 @@ describe("Automerge deletions", () => {
     instance.dispatch(instance.state.tr.delete(2, 3));
     expect(instance.state.doc.textContent).toBe("ab");
     expect(instance.fullDiff).toHaveBeenCalled();
+    instance.verify();
+  });
+});
+
+describe("Automerge block splits", () => {
+  function enter(
+    instance: ReturnType<typeof editor>,
+    pos: number,
+    command = splitBlock,
+  ) {
+    instance.dispatch(
+      instance.state.tr.setSelection(TextSelection.create(instance.state.doc, pos)),
+    );
+    expect(command(instance.state, (tr) => instance.dispatch(tr))).toBe(true);
+  }
+
+  test("repeated Enter in a large note avoids whole-document diffs", () => {
+    const instance = editor(
+      Array.from({ length: 500 }, (_, i) =>
+        paragraph(`Paragraph ${i}: ${"Long note text. ".repeat(10)}`),
+      ),
+    );
+    const middle = textPosition(instance.state.doc, `Paragraph 250: ${"Long note text. ".repeat(10)}`);
+    for (let i = 0; i < 5; i++) enter(instance, middle + 5 + i * 2);
+    enter(instance, instance.state.doc.content.size - 1);
+    expect(instance.state.doc.childCount).toBe(506);
+    expect(instance.fullDiff).not.toHaveBeenCalled();
+    instance.verify();
+  });
+
+  test.each([
+    { name: "start", offset: 0 },
+    { name: "middle", offset: 3 },
+    { name: "end", offset: 6 },
+  ])("splits a marked paragraph at its $name", ({ offset }) => {
+    const instance = editor([
+      paragraph("before"),
+      {
+        type: "paragraph",
+        attrs: { textAlign: "center" },
+        content: [text("ab"), { ...text("cd"), marks: [{ type: "bold" }] }, text("ef")],
+      },
+      paragraph("after"),
+    ]);
+    enter(instance, textPosition(instance.state.doc, "ab") + offset);
+    expect(instance.state.doc.childCount).toBe(4);
+    expect(instance.fullDiff).not.toHaveBeenCalled();
+    instance.verify();
+    expect(undo(instance.state, (tr) => instance.dispatch(tr))).toBe(true);
+    expect(instance.state.doc.childCount).toBe(3);
+    instance.verify();
+  });
+
+  // At offset 0 ProseMirror inserts a paragraph above instead of splitting,
+  // which keeps the structural conversion.
+  test.each([
+    { offset: 0, fast: false },
+    { offset: 3, fast: true },
+    { offset: 7, fast: true },
+  ])("splits a heading at offset $offset", ({ offset, fast }) => {
+    const instance = editor([
+      { type: "heading", attrs: { level: 2 }, content: [text("Heading")] },
+      paragraph("after"),
+    ]);
+    enter(instance, 1 + offset);
+    expect(instance.state.doc.childCount).toBe(3);
+    expect(instance.fullDiff.mock.calls.length > 0).toBe(!fast);
+    instance.verify();
+  });
+
+  test("splits text after an inline emoji", () => {
+    const instance = editor([
+      {
+        type: "paragraph",
+        content: [text("a"), { type: "emoji", attrs: { emoji: "😀", label: "smile" } }, text("bc")],
+      },
+      paragraph("after"),
+    ]);
+    enter(instance, 4);
+    expect(instance.state.doc.childCount).toBe(3);
+    expect(instance.fullDiff).not.toHaveBeenCalled();
+    instance.verify();
+  });
+
+  test.each(["listItem", "taskItem"] as const)("splits a %s", (item) => {
+    const list = item === "listItem" ? "bulletList" : "taskList";
+    const instance = editor([
+      paragraph("before"),
+      { type: list, content: [{ type: item, content: [paragraph("first")] }, { type: item, content: [paragraph("second")] }] },
+      paragraph("after"),
+    ]);
+    const type = instance.state.schema.nodes[item];
+    enter(instance, textPosition(instance.state.doc, "first") + 2, splitListItem(type));
+    expect(instance.state.doc.child(1).childCount).toBe(3);
+    expect(instance.fullDiff).not.toHaveBeenCalled();
+    instance.verify();
+  });
+
+  test("splits a paragraph inside a table cell", () => {
+    const instance = editor([
+      { type: "table", content: [{ type: "tableRow", content: [{ type: "tableCell", content: [paragraph("cell")] }, { type: "tableCell", content: [paragraph("next")] }] }] },
+      paragraph("after"),
+    ]);
+    enter(instance, textPosition(instance.state.doc, "cell") + 2);
+    expect(instance.fullDiff).not.toHaveBeenCalled();
+    instance.verify();
+  });
+
+  test("splits a paragraph inside a blockquote", () => {
+    const instance = editor([
+      { type: "blockquote", content: [paragraph("quoted")] },
+    ]);
+    enter(instance, textPosition(instance.state.doc, "quoted") + 3);
+    expect(instance.fullDiff).not.toHaveBeenCalled();
     instance.verify();
   });
 });
