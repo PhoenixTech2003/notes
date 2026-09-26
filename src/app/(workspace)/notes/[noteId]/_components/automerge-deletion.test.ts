@@ -311,6 +311,48 @@ describe("Automerge block splits", () => {
     instance.verify();
   });
 
+  // amToPm cannot render the intermediate state (a new list item before its
+  // paragraph); this used to throw out of appendTransaction and crash the tab.
+  test("splits a list item that contains a nested list", () => {
+    const instance = editor([
+      {
+        type: "bulletList",
+        content: [
+          {
+            type: "listItem",
+            content: [
+              paragraph("two"),
+              { type: "bulletList", content: [{ type: "listItem", content: [paragraph("nested")] }] },
+            ],
+          },
+        ],
+      },
+    ]);
+    const listItem = instance.state.schema.nodes.listItem;
+    enter(instance, textPosition(instance.state.doc, "two") + 3, splitListItem(listItem));
+    expect(instance.state.doc.firstChild?.childCount).toBe(2);
+    instance.verify();
+    instance.dispatch(instance.state.tr.insertText("x", textPosition(instance.state.doc, "nested")));
+    instance.verify();
+  });
+
+  // Block leaves take one ProseMirror position; counting them as two shifted
+  // every later edit by one character per image or rule.
+  test.each(["image", "horizontalRule"])("edits text after a block %s", (leaf) => {
+    const instance = editor([
+      paragraph("x"),
+      { type: leaf, ...(leaf === "image" && { attrs: { src: "/api/images/id" } }) },
+      paragraph("tail"),
+    ]);
+    const tail = textPosition(instance.state.doc, "tail");
+    instance.dispatch(instance.state.tr.insertText("Z", tail + 2));
+    instance.dispatch(instance.state.tr.delete(tail + 3, tail + 4));
+    enter(instance, tail + 1);
+    expect(instance.state.doc.textContent).toBe("xtaZl");
+    expect(instance.fullDiff).not.toHaveBeenCalled();
+    instance.verify();
+  });
+
   test("splits a paragraph inside a blockquote", () => {
     const instance = editor([
       { type: "blockquote", content: [paragraph("quoted")] },

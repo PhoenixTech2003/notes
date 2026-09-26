@@ -98,15 +98,10 @@ index 9f2800b20bc6eb048a7b540d77abe6a07fe1f07b..187f10f889ad92a1455375dd7faebe0c
  // eslint-disable-next-line @typescript-eslint/no-explicit-any
  doc, pmDoc, field) {
 diff --git a/dist/syncPlugin.js b/dist/syncPlugin.js
-index 2ca0286c3b6674cb86fcd82ce95af769bb9a628f..49e8f2cdf8182f1322ad71934b6f24961d2655f9 100644
+index 2ca0286c3b6674cb86fcd82ce95af769bb9a628f..1cff2f78fcb4aef359464cb0b956f1f058bc5104 100644
 --- a/dist/syncPlugin.js
 +++ b/dist/syncPlugin.js
-@@ -3,12 +3,34 @@ import * as am from "@automerge/automerge/slim";
- import pmToAm from "./pmToAm.js";
- import amToPm from "./amToPm.js";
- import { pmDocFromSpans } from "./traversal.js";
-+import { patchSpans } from "./maintainSpans.js";
- import { patchesToTr } from "./patchesToTr.js";
+@@ -7,22 +7,75 @@ import { patchesToTr } from "./patchesToTr.js";
  import { ChangeSet } from "prosemirror-changeset";
  import { isArrayEqual } from "./utils.js";
  export const syncPluginKey = new PluginKey("automerge-sync");
@@ -119,6 +114,29 @@ index 2ca0286c3b6674cb86fcd82ce95af769bb9a628f..49e8f2cdf8182f1322ad71934b6f2496
 +        return Object.fromEntries(Object.entries(value).map(([key, v]) => [key, cloneSpanValue(v)]));
 +    }
 +    return value;
++}
++// amToPm renders intermediate states between patches and throws when one is
++// not a valid document, e.g. a list item split before a nested list briefly
++// has no paragraph. Replace only the range that differs from the final doc.
++function replaceDifference(state, doc) {
++    const start = state.doc.content.findDiffStart(doc.content);
++    if (start == null)
++        return null;
++    let { a: endA, b: endB } = state.doc.content.findDiffEnd(doc.content);
++    const overlap = start - Math.min(endA, endB);
++    if (overlap > 0) {
++        endA += overlap;
++        endB += overlap;
++    }
++    const tr = state.tr.replace(start, endA, doc.slice(start, endB));
++    try {
++        tr.setSelection(Selection.fromJSON(tr.doc, state.selection.toJSON()));
++    }
++    catch (e) {
++        if (!(e instanceof RangeError))
++            throw e;
++    }
++    return tr.setStoredMarks(state.storedMarks);
 +}
  export const syncPlugin = ({ adapter, handle, path, }) => {
      let ignoreTr = false;
@@ -136,7 +154,38 @@ index 2ca0286c3b6674cb86fcd82ce95af769bb9a628f..49e8f2cdf8182f1322ad71934b6f2496
      const plugin = new Plugin({
          key: syncPluginKey,
          view: view => {
-@@ -42,12 +64,12 @@ export const syncPlugin = ({ adapter, handle, path, }) => {
+             const onPatch = ({ doc, patches, patchInfo, }) => {
+                 if (ignoreTr)
+                     return;
+-                const tr = patchesToTr({
+-                    adapter,
+-                    path,
+-                    before: patchInfo.before,
+-                    after: doc,
+-                    patches,
+-                    state: view.state,
+-                });
++                let tr;
++                try {
++                    tr = patchesToTr({
++                        adapter,
++                        path,
++                        before: patchInfo.before,
++                        after: doc,
++                        patches,
++                        state: view.state,
++                    });
++                }
++                catch {
++                    tr = replaceDifference(view.state, pmDocFromSpans(adapter, cachedSpans(doc)));
++                    if (tr == null)
++                        return;
++                    tr.setMeta("addToHistory", false);
++                }
+                 ignoreTr = true;
+                 view.dispatch(tr);
+                 ignoreTr = false;
+@@ -42,12 +95,12 @@ export const syncPlugin = ({ adapter, handle, path, }) => {
                  return undefined;
              const docBefore = handle.doc();
              const headsBefore = am.getHeads(docBefore);
@@ -152,7 +201,7 @@ index 2ca0286c3b6674cb86fcd82ce95af769bb9a628f..49e8f2cdf8182f1322ad71934b6f2496
                      pmToAm(adapter, spans, tx.steps, doc, tx.docs[0], path);
                  }
              });
-@@ -55,14 +77,21 @@ export const syncPlugin = ({ adapter, handle, path, }) => {
+@@ -55,14 +108,19 @@ export const syncPlugin = ({ adapter, handle, path, }) => {
              //eslint-disable-next-line @typescript-eslint/no-non-null-assertion
              const docAfter = handle.doc();
              const headsAfter = am.getHeads(docAfter);
@@ -164,19 +213,17 @@ index 2ca0286c3b6674cb86fcd82ce95af769bb9a628f..49e8f2cdf8182f1322ad71934b6f2496
              // by comparing changesets between the two transactions.
              const patches = am.diff(docAfter, headsBefore, headsAfter);
 -            const tx = amToPm(adapter, spansBefore, patches, path, oldState.tr);
-+            // Carry the span cache forward using the exact Automerge patches.
-+            // Otherwise the next keystroke decodes the entire CRDT again, even
-+            // though the previous transaction already told us what changed.
-+            // Keep this separate from amToPm, which also mutates its input.
-+            const spansAfter = cloneSpanValue(spansBefore);
-+            for (const patch of patches)
-+                patchSpans(path, spansAfter, patch);
-+            spansCache.set(docAfter, spansAfter);
-+            const tx = amToPm(adapter, cloneSpanValue(spansBefore), patches, path, oldState.tr);
++            let tx;
++            try {
++                tx = amToPm(adapter, cloneSpanValue(spansBefore), patches, path, oldState.tr);
++            }
++            catch {
++                return replaceDifference(state, pmDocFromSpans(adapter, cachedSpans(docAfter))) ?? undefined;
++            }
              let amChangeSet = ChangeSet.create(oldState.doc);
              amChangeSet = amChangeSet.addSteps(oldState.doc, tx.mapping.maps, undefined);
              let pmChangeSet = ChangeSet.create(oldState.doc);
-@@ -92,7 +121,7 @@ export const syncPlugin = ({ adapter, handle, path, }) => {
+@@ -92,7 +150,7 @@ export const syncPlugin = ({ adapter, handle, path, }) => {
              //
              // We now need to fix up the ProseMirror document to match this
              // Replace the diff range in ProseMirror doc from the AutoMerge doc.
@@ -185,3 +232,55 @@ index 2ca0286c3b6674cb86fcd82ce95af769bb9a628f..49e8f2cdf8182f1322ad71934b6f2496
              const slice = doc.slice(diff.from, diff.to);
              const tr = state.tr;
              tr.replace(diff.from, diff.to, slice);
+diff --git a/dist/traversal.js b/dist/traversal.js
+index b320acd7f0d09e6a64efd295d3368e72df3beaef..0d079581f1ecdc2f0ab09f9653c5329766219fac 100644
+--- a/dist/traversal.js
++++ b/dist/traversal.js
+@@ -88,7 +88,7 @@ attrs, children) {
+     return schema.node(nodeName, knownAttrs, children);
+ }
+ export function amSpliceIdxToPmIdx(adapter, spans, target) {
+-    const events = eventsWithIndexChanges(traverseSpans(adapter, spans));
++    const events = eventsWithIndexChanges(traverseSpans(adapter, spans), adapter.schema);
+     let maxInsertableIndex = null;
+     for (const state of events) {
+         if (state.before.amIdx >= target && maxInsertableIndex != null) {
+@@ -115,7 +115,7 @@ export function amSpliceIdxToPmIdx(adapter, spans, target) {
+     return maxInsertableIndex;
+ }
+ export function amIdxToPmBlockIdx(adapter, spans, target) {
+-    const events = eventsWithIndexChanges(traverseSpans(adapter, spans));
++    const events = eventsWithIndexChanges(traverseSpans(adapter, spans), adapter.schema);
+     let lastBlockStart = null;
+     let isFirstTag = true;
+     for (const state of events) {
+@@ -142,7 +142,9 @@ export function amIdxToPmBlockIdx(adapter, spans, target) {
+     }
+     return lastBlockStart;
+ }
+-export function* eventsWithIndexChanges(events) {
++// Block leaves such as images and rules arrive as open/close tags, but occupy a
++// single ProseMirror position; counting both tags shifted every later position.
++export function* eventsWithIndexChanges(events, schema) {
+     let pmOffset = 0;
+     let amOffset = -1;
+     while (true) {
+@@ -155,7 +157,8 @@ export function* eventsWithIndexChanges(events) {
+         if (event.type === "openTag" && event.tag !== "doc") {
+             pmOffset += 1;
+         }
+-        else if (event.type === "closeTag" && event.tag !== "doc") {
++        else if (event.type === "closeTag" && event.tag !== "doc" &&
++            !schema?.nodes[event.tag]?.isLeaf) {
+             pmOffset += 1;
+         }
+         else if (event.type === "leafNode") {
+@@ -633,7 +636,7 @@ function blockEvent(adapter, block) {
+     };
+ }
+ export function pmRangeToAmRange(adapter, spans, { from, to }) {
+-    const events = eventsWithIndexChanges(traverseSpans(adapter, spans));
++    const events = eventsWithIndexChanges(traverseSpans(adapter, spans), adapter.schema);
+     let amStart = null;
+     let amEnd = null;
+     let maxPmIdxSeen = null;
