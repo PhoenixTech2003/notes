@@ -11,7 +11,7 @@ import {
   pmNodeToSpans,
   syncPlugin,
 } from "@automerge/prosemirror";
-import type { Node } from "@tiptap/pm/model";
+import { Slice, type Node } from "@tiptap/pm/model";
 import { editorExtensions } from "./editor-extensions";
 import { editorAdapter } from "./automerge-editor";
 
@@ -159,7 +159,7 @@ describe("Automerge deletions", () => {
     const instance = editor([paragraph("first"), paragraph("second")]);
     instance.dispatch(instance.state.tr.delete(3, 11));
     expect(instance.state.doc.textContent).toBe("fiond");
-    expect(instance.fullDiff).toHaveBeenCalled();
+    expect(instance.fullDiff).not.toHaveBeenCalled();
     instance.verify();
   });
 
@@ -168,7 +168,7 @@ describe("Automerge deletions", () => {
     instance.dispatch(instance.state.tr.delete(6, 8));
     expect(instance.state.doc.childCount).toBe(1);
     expect(instance.state.doc.textContent).toBe("firstsecond");
-    expect(instance.fullDiff).toHaveBeenCalled();
+    expect(instance.fullDiff).not.toHaveBeenCalled();
     instance.verify();
   });
 
@@ -185,7 +185,7 @@ describe("Automerge deletions", () => {
     ]);
     instance.dispatch(instance.state.tr.delete(2, 3));
     expect(instance.state.doc.textContent).toBe("ab");
-    expect(instance.fullDiff).toHaveBeenCalled();
+    expect(instance.fullDiff).not.toHaveBeenCalled();
     instance.verify();
   });
 });
@@ -256,20 +256,15 @@ describe("Automerge block splits", () => {
     instance.verify();
   });
 
-  // At offset 0 ProseMirror inserts a paragraph above instead of splitting,
-  // which keeps the structural conversion.
-  test.each([
-    { offset: 0, fast: false },
-    { offset: 3, fast: true },
-    { offset: 7, fast: true },
-  ])("splits a heading at offset $offset", ({ offset, fast }) => {
+  // At offset 0 ProseMirror inserts a paragraph above instead of splitting.
+  test.each([{ offset: 0 }, { offset: 3 }, { offset: 7 }])("splits a heading at offset $offset", ({ offset }) => {
     const instance = editor([
       { type: "heading", attrs: { level: 2 }, content: [text("Heading")] },
       paragraph("after"),
     ]);
     enter(instance, 1 + offset);
     expect(instance.state.doc.childCount).toBe(3);
-    expect(instance.fullDiff.mock.calls.length > 0).toBe(!fast);
+    expect(instance.fullDiff).not.toHaveBeenCalled();
     instance.verify();
   });
 
@@ -358,6 +353,92 @@ describe("Automerge block splits", () => {
       { type: "blockquote", content: [paragraph("quoted")] },
     ]);
     enter(instance, textPosition(instance.state.doc, "quoted") + 3);
+    expect(instance.fullDiff).not.toHaveBeenCalled();
+    instance.verify();
+  });
+});
+
+describe("Automerge pastes", () => {
+  const styled = (i: number) => ({
+    type: "paragraph",
+    attrs: { textAlign: "center" },
+    content: ["The", "quick", "brown", "fox", "jumps"].map((word, j) => ({
+      ...text(`${word} `),
+      marks:
+        j % 2
+          ? [{ type: "textStyle", attrs: { color: `rgb(${j}, 0, 0)` } }]
+          : [{ type: "link", attrs: { href: `https://example.com/${i}/${j}` } }, { type: "bold" }],
+    })),
+  });
+
+  function paste(
+    instance: ReturnType<typeof editor>,
+    content: Record<string, unknown>[],
+    from: number,
+    to = from,
+  ) {
+    const pasted = instance.state.schema.nodeFromJSON({ type: "doc", content });
+    instance.dispatch(
+      instance.state.tr
+        .setSelection(TextSelection.create(instance.state.doc, from, to))
+        .replaceSelection(Slice.maxOpen(pasted.content)),
+    );
+  }
+
+  test("pastes formatted paragraphs between bold text without leaking marks", () => {
+    const instance = editor([
+      {
+        type: "paragraph",
+        content: [{ ...text("bold"), marks: [{ type: "bold" }] }, text("plain")],
+      },
+    ]);
+    paste(instance, [styled(0), paragraph("unmarked"), styled(1)], 5);
+    expect(instance.state.doc.childCount).toBe(3);
+    expect(instance.fullDiff).not.toHaveBeenCalled();
+    instance.verify();
+    expect(undo(instance.state, (tr) => instance.dispatch(tr))).toBe(true);
+    expect(instance.state.doc.textContent).toBe("boldplain");
+    instance.verify();
+    expect(redo(instance.state, (tr) => instance.dispatch(tr))).toBe(true);
+    instance.verify();
+  });
+
+  test("pastes over a selection that spans paragraphs", () => {
+    const instance = editor([paragraph("first"), paragraph("second"), paragraph("third")]);
+    paste(instance, [styled(0), styled(1)], 3, textPosition(instance.state.doc, "third") + 2);
+    expect(instance.state.doc.textContent).toMatch(/^fi.*ird$/);
+    instance.verify();
+  });
+
+  test("pastes paragraphs into a list item and a table cell", () => {
+    const instance = editor([
+      {
+        type: "bulletList",
+        content: [{ type: "listItem", content: [paragraph("item")] }],
+      },
+      {
+        type: "table",
+        content: [
+          {
+            type: "tableRow",
+            content: [{ type: "tableCell", content: [paragraph("cell")] }],
+          },
+        ],
+      },
+    ]);
+    paste(instance, [styled(0), paragraph("middle")], textPosition(instance.state.doc, "item") + 2);
+    instance.verify();
+    paste(instance, [paragraph("one"), styled(1)], textPosition(instance.state.doc, "cell") + 2);
+    instance.verify();
+  });
+
+  test("pastes a large formatted selection into a large note", () => {
+    const instance = editor(
+      Array.from({ length: 300 }, (_, i) => paragraph(`Paragraph ${i}`)),
+    );
+    const content = Array.from({ length: 300 }, (_, i) => styled(i));
+    paste(instance, content, textPosition(instance.state.doc, "Paragraph 150") + 4);
+    expect(instance.state.doc.childCount).toBe(599);
     expect(instance.fullDiff).not.toHaveBeenCalled();
     instance.verify();
   });

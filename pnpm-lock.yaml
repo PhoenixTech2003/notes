@@ -5,7 +5,7 @@ settings:
   excludeLinksFromLockfile: false
 
 patchedDependencies:
-  '@automerge/prosemirror@0.2.0': ab910a2f34d29330fc50b3bbc04cf191de3502bc64f9c842ea44a928cba5aa25
+  '@automerge/prosemirror@0.2.0': 1c4d9fa4576d32ca3a7ae185af1505e2cd2e131ff440f7e66c0e1a02db5f8c69
 
 importers:
 
@@ -22,7 +22,7 @@ importers:
         version: 2.6.0-alpha.3(supports-color@7.2.0)
       '@automerge/prosemirror':
         specifier: ^0.2.0
-        version: 0.2.0(patch_hash=ab910a2f34d29330fc50b3bbc04cf191de3502bc64f9c842ea44a928cba5aa25)
+        version: 0.2.0(patch_hash=1c4d9fa4576d32ca3a7ae185af1505e2cd2e131ff440f7e66c0e1a02db5f8c69)
       '@base-ui/react':
         specifier: ^1.8.0
         version: 1.8.0(@date-fns/tz@1.5.0)(@types/react@19.3.0)(date-fns@4.4.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
@@ -4879,7 +4879,7 @@ snapshots:
 
   '@automerge/automerge@3.5.0': {}
 
-  '@automerge/prosemirror@0.2.0(patch_hash=ab910a2f34d29330fc50b3bbc04cf191de3502bc64f9c842ea44a928cba5aa25)':
+  '@automerge/prosemirror@0.2.0(patch_hash=1c4d9fa4576d32ca3a7ae185af1505e2cd2e131ff440f7e66c0e1a02db5f8c69)':
     dependencies:
       '@automerge/automerge': 3.5.0
       ordered-map: 0.1.0
