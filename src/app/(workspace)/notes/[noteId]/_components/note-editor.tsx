@@ -70,10 +70,9 @@ import {
 } from "@/components/ui/native-select";
 import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
-import { pluralize } from "@/lib/utils";
+import { downloadPdf, pluralize } from "@/lib/utils";
 import { SpellCheck, spellCheckKey } from "./spell-check";
 import { EditorContextMenu } from "./editor-context-menu";
-import { exportNotePdf } from "./export-note-pdf";
 import { ToolButton, ToolDivider } from "./editor-controls";
 import {
   CODE_LANGUAGES,
@@ -395,6 +394,18 @@ function EditorSurface({
 
   const readTime = Math.max(1, Math.ceil(state.words / 200));
 
+  const exportPdf = async () => {
+    setNotice({ text: "Creating PDF…", pending: true });
+    try {
+      // pdf-lib is large, so it loads only when a note is exported.
+      const { renderNotePdf } = await import("@/lib/note-pdf");
+      downloadPdf(await renderNotePdf(title, editor.getJSON()), title || "Untitled");
+      setNotice(null);
+    } catch {
+      setNotice({ text: "Could not create the PDF. Please retry." });
+    }
+  };
+
   return (
     <div className="relative flex min-h-0 w-full flex-1 flex-col">
       <div className="relative z-20 shrink-0 border-b bg-background">
@@ -562,11 +573,8 @@ function EditorSurface({
             </ToolButton>
             <ToolButton
               label="Export as PDF"
-              onClick={() =>
-                void exportNotePdf(title, editor.getHTML()).catch(() =>
-                  setNotice({ text: "Could not export this note as a PDF" }),
-                )
-              }
+              disabled={notice?.pending}
+              onClick={() => void exportPdf()}
             >
               <FileDownIcon />
             </ToolButton>

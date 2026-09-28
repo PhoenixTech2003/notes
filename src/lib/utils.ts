@@ -21,3 +21,13 @@ export function htmlToText(html: string) {
     .replace(/\s+/g, " ")
     .trim()
 }
+
+/** Saves generated PDF bytes through the browser's download flow. */
+export function downloadPdf(bytes: Uint8Array, name: string) {
+  const url = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: "application/pdf" }))
+  const link = document.createElement("a")
+  link.href = url
+  link.download = `${name}.pdf`
+  link.click()
+  URL.revokeObjectURL(url)
+}
