@@ -9,6 +9,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { toast } from "@/components/ui/toast";
 import { cellCount, cellsKey, isImageValue, MAX_CELLS_FACTOR } from "@/lib/templates";
 import type { FieldRect, Template, TemplateField } from "@/lib/templates";
+import { downloadPdf } from "@/lib/utils";
 import { ItemActionsMenu } from "../../../../_components/item-actions-menu";
 import { WorkspaceHeader } from "../../../../_components/workspace-header";
 import { useWorkspace } from "../../../../_components/workspace-provider";
@@ -50,12 +51,7 @@ export function TemplatePage({ noteId, template }: { noteId: string; template: T
     try {
       const { fillTemplatePdf } = await import("@/lib/templates/fill-pdf");
       const bytes = await fillTemplatePdf(template, values);
-      const url = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: "application/pdf" }));
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = `${note.title || template.name}.pdf`;
-      link.click();
-      URL.revokeObjectURL(url);
+      downloadPdf(bytes, note.title || template.name);
     } catch (cause) {
       toast.add({ type: "error", title: "Unable to create the PDF", description: cause instanceof Error ? cause.message : "Please retry." });
     } finally {
