@@ -25,6 +25,7 @@ import {
   BaselineIcon,
   BoldIcon,
   CodeIcon,
+  FileDownIcon,
   Heading2Icon,
   HighlighterIcon,
   ImageIcon,
@@ -72,6 +73,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { pluralize } from "@/lib/utils";
 import { SpellCheck, spellCheckKey } from "./spell-check";
 import { EditorContextMenu } from "./editor-context-menu";
+import { exportNotePdf } from "./export-note-pdf";
 import { ToolButton, ToolDivider } from "./editor-controls";
 import {
   CODE_LANGUAGES,
@@ -557,6 +559,16 @@ function EditorSurface({
               onClick={() => (searchOpen ? closeSearch() : openSearch())}
             >
               <TextSearchIcon />
+            </ToolButton>
+            <ToolButton
+              label="Export as PDF"
+              onClick={() =>
+                void exportNotePdf(title, editor.getHTML()).catch(() =>
+                  setNotice({ text: "Could not export this note as a PDF" }),
+                )
+              }
+            >
+              <FileDownIcon />
             </ToolButton>
             <ToolButton
               label="More formatting"
