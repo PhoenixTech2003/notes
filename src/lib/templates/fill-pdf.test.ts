@@ -46,3 +46,7 @@ test("draws widened box rows and image signatures", async () => {
   });
   expect((await PDFDocument.load(bytes)).getPageCount()).toBe(template.pages.length);
 });
+
+test("the employment contract is titled with its creation date", () => {
+  expect(templates[1].title(new Date(2026, 9, 5))).toBe("5-oct-2026 -Ripple-Africa-Contract");
+});
