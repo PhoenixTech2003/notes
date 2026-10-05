@@ -1,9 +1,10 @@
 import { omutSellingForm } from "./omut-selling-form";
+import { rippleAfricaContract } from "./ripple-africa-contract";
 import type { Template } from "./types";
 
 export type * from "./types";
 
-export const templates: readonly Template[] = [omutSellingForm];
+export const templates: readonly Template[] = [omutSellingForm, rippleAfricaContract];
 
 export function getTemplate(key: string | null | undefined) {
   return templates.find((template) => template.key === key) ?? null;
