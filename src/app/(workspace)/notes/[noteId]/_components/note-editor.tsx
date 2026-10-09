@@ -81,6 +81,12 @@ import {
   editorExtensions,
 } from "./editor-extensions";
 import type { EmojiChoice } from "./emoji-picker";
+import {
+  ImageUploadPlaceholder,
+  readImageSize,
+  showUploadPlaceholder,
+  takeUploadPlaceholder,
+} from "./image-upload-placeholder";
 import { NoteEditorSkeleton } from "./note-skeleton";
 import { SearchAndReplacePanel } from "./search-and-replace-panel";
 
@@ -90,9 +96,19 @@ const EmojiPicker = dynamic(
   { ssr: false },
 );
 
+/** Uploads pictures in place of the range, showing skeletons until they land. */
 const ImageUploadContext = createContext<
-  ((file: File) => Promise<string>) | null
+  | ((files: File[], at: { from: number; to: number }, alt?: string) => void)
+  | null
 >(null);
+
+const IMAGE_TYPES = [
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "image/gif",
+  "image/avif",
+];
 
 type Rail = "colour" | "link" | "image" | "video" | "emoji" | null;
 
@@ -115,6 +131,8 @@ export function NoteEditor({
 }: NoteEditorProps) {
   const uploadImage = useAction(api.note.actions.uploadImage);
   const storeImage = async (file: File) => {
+    if (!IMAGE_TYPES.includes(file.type))
+      throw new Error("Use a JPEG, PNG, WebP, GIF or AVIF picture");
     if (file.size > 5 * 1024 * 1024)
       throw new Error("Choose a picture smaller than 5 MB");
     // Images live in Convex storage, so they need a synced note and a connection.
@@ -129,39 +147,29 @@ export function NoteEditor({
   };
   const [rail, setRail] = useState<Rail>(null);
   const [notice, setNotice] = useState<Notice>(null);
+  const addImages = (
+    activeEditor: Editor,
+    files: File[],
+    at: { from: number; to: number },
+    alt?: string,
+  ) =>
+    void insertImageFiles(activeEditor, files, setNotice, at, storeImage, alt);
   const editor = useEditor(
     {
       extensions: [
         ...editorExtensions,
         automergeExtension(documentHandle),
         SpellCheck,
+        ImageUploadPlaceholder,
         FileHandler.configure({
-          allowedMimeTypes: [
-            "image/jpeg",
-            "image/png",
-            "image/webp",
-            "image/gif",
-            "image/avif",
-          ],
+          allowedMimeTypes: IMAGE_TYPES,
           consumePasteEvent: true,
           onPaste: (activeEditor, files) => {
             const { from, to } = activeEditor.state.selection;
-            void insertImageFiles(
-              activeEditor,
-              files,
-              setNotice,
-              { from, to },
-              storeImage,
-            );
+            addImages(activeEditor, files, { from, to });
           },
           onDrop: (activeEditor, files, pos) => {
-            void insertImageFiles(
-              activeEditor,
-              files,
-              setNotice,
-              pos,
-              storeImage,
-            );
+            addImages(activeEditor, files, { from: pos, to: pos });
           },
         }),
         Extension.create({
@@ -216,7 +224,9 @@ export function NoteEditor({
   }
 
   return (
-    <ImageUploadContext value={storeImage}>
+    <ImageUploadContext
+      value={(files, at, alt) => addImages(editor, files, at, alt)}
+    >
       <EditorSurface
         editor={editor}
         rail={rail}
@@ -247,8 +257,10 @@ function EditorSurface({
   title: string;
   onTitleChange: (title: string) => void;
 }) {
+  const addImages = use(ImageUploadContext)!;
   const [moreToolsOpen, setMoreToolsOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [draggingFiles, setDraggingFiles] = useState(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const titleRef = useRef<HTMLTextAreaElement>(null);
 
@@ -746,11 +758,7 @@ function EditorSurface({
           <LinkRail editor={editor} onClose={() => setRail(null)} />
         )}
         {rail === "image" && (
-          <ImageRail
-            editor={editor}
-            onNotice={setNotice}
-            onClose={() => setRail(null)}
-          />
+          <ImageRail editor={editor} onClose={() => setRail(null)} />
         )}
         {rail === "video" && (
           <VideoRail editor={editor} onClose={() => setRail(null)} />
@@ -800,7 +808,39 @@ function EditorSurface({
           searchInputRef={searchInputRef}
           className="absolute top-2 right-2 left-2 z-20 sm:top-4 sm:right-6 sm:left-auto sm:w-[30rem]"
         />
-        <div className="min-h-0 flex-1 overflow-y-auto px-2 py-3 sm:px-6 sm:py-6">
+        {draggingFiles && (
+          <div className="pointer-events-none absolute inset-2 z-10 flex items-center justify-center rounded-lg border-2 border-dashed border-primary bg-primary/5 sm:inset-4">
+            <span className="rounded-md bg-background px-3 py-1.5 text-sm font-medium shadow-sm">
+              Drop pictures to add them
+            </span>
+          </div>
+        )}
+        {/* The editor handles drops on the text; this catches the rest of the sheet. */}
+        <div
+          className="min-h-0 flex-1 overflow-y-auto px-2 py-3 sm:px-6 sm:py-6"
+          onDragOver={(event) => {
+            if (!event.dataTransfer.types.includes("Files")) return;
+            event.preventDefault();
+            setDraggingFiles(true);
+          }}
+          onDragLeave={(event) => {
+            if (!event.currentTarget.contains(event.relatedTarget as Node)) {
+              setDraggingFiles(false);
+            }
+          }}
+          // Capture runs before the editor, which stops drops it handles.
+          onDropCapture={() => setDraggingFiles(false)}
+          onDrop={(event) => {
+            if (!event.dataTransfer.files.length) return;
+            // Stops the browser opening the file in place of the app.
+            event.preventDefault();
+            const end = editor.state.doc.content.size;
+            addImages(Array.from(event.dataTransfer.files), {
+              from: end,
+              to: end,
+            });
+          }}
+        >
           <div className="note-sheet">
             <Textarea
               ref={titleRef}
@@ -1124,17 +1164,14 @@ function LinkRail({
 
 function ImageRail({
   editor,
-  onNotice,
   onClose,
 }: {
   editor: Editor;
-  onNotice: (notice: Notice) => void;
   onClose: () => void;
 }) {
-  const storeImage = use(ImageUploadContext)!;
+  const addImages = use(ImageUploadContext)!;
   const [src, setSrc] = useState("");
   const [alt, setAlt] = useState("");
-  const [busy, setBusy] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
 
   const insert = (url: string) => {
@@ -1177,10 +1214,8 @@ function ImageRail({
       <Button
         size="sm"
         variant="ghost"
-        disabled={busy}
         onClick={() => fileInput.current?.click()}
       >
-        {busy && <Spinner data-icon="inline-start" />}
         Choose file
       </Button>
       <input
@@ -1189,23 +1224,13 @@ function ImageRail({
         accept="image/*"
         className="sr-only"
         tabIndex={-1}
-        onChange={async (event) => {
+        onChange={(event) => {
           const file = event.target.files?.[0];
           event.target.value = "";
           if (!file) return;
-          setBusy(true);
-          try {
-            insert(await storeImage(file));
-          } catch (cause) {
-            onNotice({
-              text:
-                cause instanceof Error
-                  ? cause.message
-                  : "That file could not be added.",
-            });
-          } finally {
-            setBusy(false);
-          }
+          const { from, to } = editor.state.selection;
+          addImages([file], { from, to }, alt.trim());
+          onClose();
         }}
       />
     </Rail>
@@ -1308,13 +1333,14 @@ function CodeRail({ editor, language }: { editor: Editor; language: string }) {
 
 /* --- Pictures dropped, pasted or chosen ---------------------------------- */
 
-/** Reads a pasted or dropped batch first, then inserts it in file order. */
+/** Shows skeletons while a batch uploads, then inserts it in file order. */
 async function insertImageFiles(
   editor: Editor,
   files: File[],
   onNotice: (notice: Notice) => void,
-  at: number | { from: number; to: number },
+  at: { from: number; to: number },
   storeImage: (file: File) => Promise<string>,
+  alt = "",
 ) {
   const images = files.filter((file) => file.type.startsWith("image/"));
   if (images.length === 0) return;
@@ -1323,23 +1349,43 @@ async function insertImageFiles(
     text: images.length === 1 ? "Adding picture…" : "Adding pictures…",
     pending: true,
   });
+  const id = crypto.randomUUID();
+  showUploadPlaceholder(
+    editor,
+    id,
+    at,
+    await Promise.all(images.map(readImageSize)),
+  );
   const stored = await Promise.allSettled(images.map(storeImage));
+  // The note may have been closed while the pictures uploaded.
+  if (editor.isDestroyed) return;
+  const pos = takeUploadPlaceholder(editor, id);
   const inserted = stored.flatMap((result) =>
     result.status === "fulfilled"
-      ? [{ type: "image", attrs: { src: result.value, alt: "" } }]
+      ? [{ type: "image", attrs: { src: result.value, alt } }]
       : [],
   );
 
-  if (inserted.length > 0) {
-    editor.chain().focus().insertContentAt(at, inserted).run();
+  if (inserted.length > 0 && pos !== null) {
+    editor.chain().focus().insertContentAt(pos, inserted).run();
   }
 
-  const failed = stored.filter((result) => result.status === "rejected");
-  onNotice(
-    failed.length > 0
-      ? {
-          text: `${pluralize(failed.length, "picture")} could not be added. Pictures must be 5 MB or smaller.`,
-        }
-      : null,
+  const failed = stored.filter(
+    (result): result is PromiseRejectedResult => result.status === "rejected",
   );
+  onNotice(
+    failed.length === 1
+      ? { text: errorText(failed[0].reason) }
+      : failed.length > 1
+        ? {
+            text: `${pluralize(failed.length, "picture")} could not be added. Pictures must be 5 MB or smaller.`,
+          }
+        : null,
+  );
+}
+
+function errorText(cause: unknown) {
+  return cause instanceof Error
+    ? cause.message
+    : "That file could not be added.";
 }
