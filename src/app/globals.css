@@ -436,6 +436,19 @@
   border-radius: 0.5rem;
 }
 
+.tiptap .image-upload-placeholder {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1.5rem;
+  margin: 1.5rem auto;
+}
+
+.tiptap .image-upload-placeholder > span {
+  display: block;
+  max-width: 100%;
+}
+
 .tiptap span.standard-emoji {
   display: inline-flex;
   width: 1.12em;
