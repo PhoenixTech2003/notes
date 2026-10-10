@@ -10,6 +10,7 @@ import { automergeExtension } from "./automerge-editor";
 import type { DocHandle } from "@automerge/automerge-repo";
 import type { NoteDocument } from "@/state/note-document";
 import FileHandler from "@tiptap/extension-file-handler";
+import { Markdown } from "@tiptap/markdown";
 import {
   EditorContent,
   useEditor,
@@ -25,7 +26,9 @@ import {
   BaselineIcon,
   BoldIcon,
   CodeIcon,
+  DownloadIcon,
   FileDownIcon,
+  FileTextIcon,
   Heading2Icon,
   HighlighterIcon,
   ImageIcon,
@@ -70,7 +73,18 @@ import {
 } from "@/components/ui/native-select";
 import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
-import { downloadPdf, pluralize } from "@/lib/utils";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
+import { downloadFile, downloadPdf, pluralize } from "@/lib/utils";
 import { SpellCheck, spellCheckKey } from "./spell-check";
 import { EditorContextMenu } from "./editor-context-menu";
 import { ToolButton, ToolDivider } from "./editor-controls";
@@ -161,6 +175,7 @@ export function NoteEditor({
         automergeExtension(documentHandle),
         SpellCheck,
         ImageUploadPlaceholder,
+        Markdown,
         FileHandler.configure({
           allowedMimeTypes: IMAGE_TYPES,
           consumePasteEvent: true,
@@ -418,6 +433,12 @@ function EditorSurface({
     }
   };
 
+  const exportMarkdown = () => {
+    const body = editor.getMarkdown();
+    const markdown = title ? `# ${title}\n\n${body}` : body;
+    downloadFile(markdown, `${title || "Untitled"}.md`, "text/markdown");
+  };
+
   return (
     <div className="relative flex min-h-0 w-full flex-1 flex-col">
       <div className="relative z-20 shrink-0 border-b bg-background">
@@ -583,13 +604,37 @@ function EditorSurface({
             >
               <TextSearchIcon />
             </ToolButton>
-            <ToolButton
-              label="Export as PDF"
-              disabled={notice?.pending}
-              onClick={() => void exportPdf()}
-            >
-              <FileDownIcon />
-            </ToolButton>
+            <DropdownMenu>
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <DropdownMenuTrigger
+                      render={
+                        <Button
+                          variant="ghost"
+                          size="icon-sm"
+                          disabled={notice?.pending}
+                          aria-label="Download"
+                        />
+                      }
+                    />
+                  }
+                >
+                  <DownloadIcon />
+                </TooltipTrigger>
+                <TooltipContent>Download</TooltipContent>
+              </Tooltip>
+              <DropdownMenuContent align="end" className="w-auto min-w-40">
+                <DropdownMenuItem onClick={() => void exportPdf()}>
+                  <FileDownIcon />
+                  PDF
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={exportMarkdown}>
+                  <FileTextIcon />
+                  Markdown
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
             <ToolButton
               label="More formatting"
               active={moreToolsOpen}

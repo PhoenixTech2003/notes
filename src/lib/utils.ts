@@ -22,12 +22,18 @@ export function htmlToText(html: string) {
     .trim()
 }
 
-/** Saves generated PDF bytes through the browser's download flow. */
-export function downloadPdf(bytes: Uint8Array, name: string) {
-  const url = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: "application/pdf" }))
+/** Saves generated file contents through the browser's download flow. */
+export function downloadFile(data: Uint8Array | string, fileName: string, type: string) {
+  const part = typeof data === "string" ? data : new Uint8Array(data)
+  const url = URL.createObjectURL(new Blob([part], { type }))
   const link = document.createElement("a")
   link.href = url
-  link.download = `${name}.pdf`
+  link.download = fileName
   link.click()
   URL.revokeObjectURL(url)
+}
+
+/** Saves generated PDF bytes through the browser's download flow. */
+export function downloadPdf(bytes: Uint8Array, name: string) {
+  downloadFile(bytes, `${name}.pdf`, "application/pdf")
 }
