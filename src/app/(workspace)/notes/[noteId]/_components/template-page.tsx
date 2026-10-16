@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { toast } from "@/components/ui/toast";
 import { cellCount, cellsKey, isImageValue, MAX_CELLS_FACTOR } from "@/lib/templates";
-import type { FieldRect, Template, TemplateField } from "@/lib/templates";
+import type { FieldRect, PdfTemplate, TemplateField } from "@/lib/templates";
 import { downloadPdf } from "@/lib/utils";
 import { ItemActionsMenu } from "../../../../_components/item-actions-menu";
 import { WorkspaceHeader } from "../../../../_components/workspace-header";
@@ -21,7 +21,7 @@ const CHECKED = "Yes";
  * A note created from a template: the original form, page by page, with its
  * boxes and lines editable in place. Answers sync as note metadata.
  */
-export function TemplatePage({ noteId, template }: { noteId: string; template: Template }) {
+export function TemplatePage({ noteId, template }: { noteId: string; template: PdfTemplate }) {
   const { store, updateNoteTemplateValues } = useWorkspace();
   const note = useValue(store.notes$[noteId]);
   const trail = useValue(() => store.getTrail(note.folderId));
@@ -138,7 +138,7 @@ function FormField({
 }: {
   field: TemplateField;
   page: number;
-  pageSize: Template["pageSize"];
+  pageSize: PdfTemplate["pageSize"];
   value: string;
   /** Current box count, for box fields. */
   cells?: number;

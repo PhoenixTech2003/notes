@@ -14,6 +14,7 @@ import { WorkspaceHeader } from "../../../../_components/workspace-header";
 import { ItemNotFound } from "../../../../_components/item-not-found";
 import { NoteEditorSkeleton } from "./note-skeleton";
 import { TemplatePage } from "./template-page";
+import { BrainstormPage } from "./brainstorm-page";
 import { getTemplate } from "@/lib/templates";
 import { editorExtensions } from "./editor-extensions";
 import type { NoteDocumentSession } from "@/state/note-document";
@@ -37,6 +38,7 @@ export function NotePage({ noteId }: { noteId: string }) {
   if (!note || note.deleted || !trail.length) return loaded ? <ItemNotFound kind="note" /> : <p className="p-6" role="status">{online ? "Downloading note…" : "This note is not available on this device yet."}</p>;
   // A template note stores answers as fields, so it never opens the editor.
   const template = getTemplate(note.templateKey);
+  if (template?.kind === "tasks") return <BrainstormPage key={noteId} noteId={noteId} />;
   if (template) return <TemplatePage key={noteId} noteId={noteId} template={template} />;
   return <OpenNote key={noteId} noteId={noteId} />;
 }

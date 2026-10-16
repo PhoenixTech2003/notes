@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import { useState } from "react";
-import { CheckIcon } from "lucide-react";
+import { CheckIcon, ListTodoIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -74,17 +74,26 @@ export function TemplatePickerDialog({
                     onClick={() => setSelectedKey(template.key)}
                     onDoubleClick={() => void use()}
                   >
-                    <ItemMedia
-                      variant="image"
-                      className="h-14 w-10 border bg-background [&_img]:object-top"
-                    >
-                      <Image
-                        src={template.pages[0].src}
-                        alt=""
-                        width={template.pages[0].width}
-                        height={template.pages[0].height}
-                      />
-                    </ItemMedia>
+                    {template.kind === "pdf" ? (
+                      <ItemMedia
+                        variant="image"
+                        className="h-14 w-10 border bg-background [&_img]:object-top"
+                      >
+                        <Image
+                          src={template.pages[0].src}
+                          alt=""
+                          width={template.pages[0].width}
+                          height={template.pages[0].height}
+                        />
+                      </ItemMedia>
+                    ) : (
+                      <ItemMedia
+                        variant="icon"
+                        className="h-14 w-10 border bg-background"
+                      >
+                        <ListTodoIcon />
+                      </ItemMedia>
+                    )}
                     <ItemContent>
                       <ItemTitle>{template.name}</ItemTitle>
                       <ItemDescription>{template.description}</ItemDescription>
@@ -99,13 +108,17 @@ export function TemplatePickerDialog({
           {selected && (
             <div className="flex flex-col border-t bg-muted/50 md:border-t-0 md:border-l">
               <div className="flex max-h-72 justify-center overflow-hidden px-8 pt-8 md:max-h-[26rem]">
-                <Image
-                  src={selected.pages[0].src}
-                  alt={`First page of the ${selected.name}`}
-                  width={selected.pages[0].width}
-                  height={selected.pages[0].height}
-                  className="h-auto w-full max-w-sm rounded-t-md border border-b-0 bg-white object-top shadow-lg"
-                />
+                {selected.kind === "pdf" ? (
+                  <Image
+                    src={selected.pages[0].src}
+                    alt={`First page of the ${selected.name}`}
+                    width={selected.pages[0].width}
+                    height={selected.pages[0].height}
+                    className="h-auto w-full max-w-sm rounded-t-md border border-b-0 bg-white object-top shadow-lg"
+                  />
+                ) : (
+                  <TasksPreview />
+                )}
               </div>
               <DialogFooter className="mx-0 mb-0 mt-auto rounded-none bg-popover">
                 <Button variant="outline" onClick={() => onOpenChange(false)}>
@@ -118,5 +131,30 @@ export function TemplatePickerDialog({
         </div>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/** A sketch of a brainstorming note: task cards on the note sheet, priority down each edge. */
+function TasksPreview() {
+  const tasks = [
+    { title: "Draft the launch plan", ink: "var(--text-red)", due: "+2d" },
+    { title: "Call the printer", ink: "var(--text-ochre)", due: "Today" },
+    { title: "Collect feedback", ink: "var(--border)", due: "—" },
+    { title: "Book the venue", ink: "var(--text-blue)", due: "+3w" },
+  ];
+  return (
+    <div aria-hidden className="relative w-full max-w-sm rounded-t-md border border-b-0 bg-card py-5 pr-4 pl-9 shadow-lg">
+      <span className="absolute inset-y-0 left-5 w-px bg-(--margin)" />
+      <p className="mb-4 font-serif text-lg font-semibold">Brainstorming</p>
+      <ol className="flex flex-col gap-2">
+        {tasks.map((task) => (
+          <li key={task.title} className="relative flex items-baseline gap-3 overflow-hidden rounded-lg border bg-card py-2 pr-3 pl-4 shadow-[0_1px_2px_rgb(0_0_0/0.05),0_4px_12px_-6px_rgb(0_0_0/0.1)]">
+            <span className="absolute inset-y-0 left-0 w-1" style={{ background: task.ink }} />
+            <span className="flex-1 font-serif text-sm">{task.title}</span>
+            <span className="font-mono text-[11px] text-muted-foreground tabular-nums">{task.due}</span>
+          </li>
+        ))}
+      </ol>
+    </div>
   );
 }

@@ -1,5 +1,5 @@
 import { format } from "date-fns";
-import type { FieldRect, Template, TemplateField } from "./types";
+import type { FieldRect, PdfTemplate, TemplateField } from "./types";
 
 // Coordinates are measured from the printed PDF (points, top-left origin).
 const rect = (page: number, x: number, y: number, width: number, height: number): FieldRect =>
@@ -19,7 +19,8 @@ const signature = (id: string, label: string, page: number, x: number, x1: numbe
 const COLUMNS = [71.3, 227.2, 390.2, 546.1];
 
 /** Ripple Africa — Terms and Conditions of Employment (Specific Task). */
-export const rippleAfricaContract: Template = {
+export const rippleAfricaContract: PdfTemplate = {
+  kind: "pdf",
   key: "ripple-africa-contract",
   name: "Employment Contract",
   description:

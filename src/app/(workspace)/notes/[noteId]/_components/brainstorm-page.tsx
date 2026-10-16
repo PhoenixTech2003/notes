@@ -1,0 +1,209 @@
+"use client";
+
+import { useState } from "react";
+import { useAction, useQuery } from "convex/react";
+import { useValue } from "@legendapp/state/react";
+import { LinkIcon, Maximize2Icon, Minimize2Icon, SendIcon } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { toast } from "@/components/ui/toast";
+import { useConnectTodo } from "@/hooks/use-connect-todo";
+import { errorMessage } from "@/lib/error-message";
+import {
+  addSubtaskValues,
+  addTaskValues,
+  entryValues,
+  followDue,
+  linkValues,
+  newId,
+  readLink,
+  readTasks,
+  removeSubtaskValues,
+  removeTaskValues,
+  type Task,
+} from "@/lib/templates/brainstorming";
+import { ItemActionsMenu } from "../../../../_components/item-actions-menu";
+import { WorkspaceHeader } from "../../../../_components/workspace-header";
+import { useWorkspace } from "../../../../_components/workspace-provider";
+import { api } from "../../../../../../convex/_generated/api";
+import { BrainstormEntry } from "./brainstorm-entry";
+import { TodoDestination } from "./todo-destination";
+
+/**
+ * A brainstorming note: ideas written down as To-do app tasks, each a card
+ * on the note's sheet that minimizes to a line or maximizes to its fields. Tasks sync as note template values; sending them to the To-do app
+ * is not wired up yet.
+ */
+export function BrainstormPage({ noteId }: { noteId: string }) {
+  const { store, updateNote, updateNoteTemplateValues } = useWorkspace();
+  const note = useValue(store.notes$[noteId]);
+  const trail = useValue(() => store.getTrail(note.folderId));
+  const error = useValue(store.errors$[noteId]);
+  const syncing = useValue(() => store.inFlight$.get() > 0 || store.unsynced$.get());
+  const online = useValue(store.online$);
+  const tasks = readTasks(note.templateValues);
+  // A note without tasks shows a blank first card, saved once something is written on it.
+  const [draft] = useState<Task>(() => ({ id: newId("t"), title: "", description: "", dueDate: "", dueTime: "", reminders: [], priority: "none", subtasks: [], transferred: false, completed: false }));
+  const cards = tasks.length ? tasks : [draft];
+  const [openIds, setOpenIds] = useState<ReadonlySet<string>>(() => new Set(cards[0].transferred ? [] : [cards[0].id]));
+  const editable = tasks.filter((task) => !task.transferred);
+  const allOpen = editable.length > 0 && editable.every((task) => openIds.has(task.id));
+  const unsent = editable.filter((task) => task.title).length;
+  const link = readLink(note.templateValues);
+  const connection = useQuery(api.global.queries.todoConnection);
+  const { connect, connecting } = useConnectTodo();
+  const send = useAction(api.note.actions.sendToTodo);
+  const [sending, setSending] = useState(false);
+  const [nextLine, setNextLine] = useState("");
+
+  function save(values: Record<string, string>) {
+    if (!tasks.length) values = { ...addTaskValues(tasks, {}, draft.id), ...values };
+    updateNoteTemplateValues(noteId, values).catch((cause: unknown) =>
+      store.errors$[noteId].set(cause instanceof Error ? cause.message : "Unable to save this change."),
+    );
+  }
+
+  function setOpen(id: string, open: boolean) {
+    setOpenIds((current) => {
+      const next = new Set(current);
+      if (open) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  }
+
+  function rename(title: string) {
+    const next = title.trim();
+    if (next !== note.title) void updateNote(noteId, { title: next });
+  }
+
+  async function sendToTodo() {
+    setSending(true);
+    try {
+      const count = await send({ noteId, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone });
+      toast.add({
+        title: count === 1 ? "Sent 1 task to To-do" : `Sent ${count} tasks to To-do`,
+        description: link ? `They’re in ${link.workspaceTitle} › ${link.listTitle}.` : undefined,
+      });
+    } catch (cause) {
+      toast.add({ type: "error", title: "Unable to send to To-do", description: errorMessage(cause) });
+    } finally {
+      setSending(false);
+    }
+  }
+
+  return (
+    <>
+      <WorkspaceHeader trail={trail} current={note.title || "Untitled"}>
+        <span role="status" className="mr-1 text-xs text-muted-foreground">
+          {error ? "Sync needs attention" : !online ? "Saved on this device" : syncing ? "Saved locally · syncing…" : "Synced"}
+        </span>
+        {connection === null ? (
+          <Button variant="outline" size="sm" disabled={connecting} onClick={() => void connect()}>
+            <LinkIcon data-icon="inline-start" />
+            Connect To-do
+          </Button>
+        ) : connection ? (
+          <>
+            <TodoDestination link={link} onChange={(next) => save(linkValues(next))} />
+            <Button
+              variant="outline"
+              size="sm"
+              // The server sends what it holds, so wait until this device has synced.
+              disabled={!link || !unsent || sending || syncing || !online}
+              title={!link ? "Choose a To-do list first" : syncing ? "Waiting for this note to sync" : undefined}
+              onClick={() => void sendToTodo()}
+            >
+              <SendIcon data-icon="inline-start" />
+              {sending ? "Sending…" : unsent ? `Send ${unsent} to To-do` : "All sent"}
+            </Button>
+          </>
+        ) : null}
+        <ItemActionsMenu item={{ kind: "note", note }} align="end" trigger={<Button variant="ghost" size="icon-sm" />} />
+      </WorkspaceHeader>
+
+      {error && (
+        <div role="alert" className="flex items-center gap-3 border-b px-6 py-2 text-sm text-destructive">
+          <p>{error}</p>
+          <Button variant="ghost" size="sm" className="ml-auto" onClick={() => store.retry()}>Retry</Button>
+        </div>
+      )}
+
+      <div className="min-h-0 flex-1 overflow-y-auto px-2 py-3 sm:px-6 sm:py-6">
+        <div className="note-sheet">
+          {/* Keyed by the title so a rename from elsewhere shows up here. */}
+          <Textarea
+            key={note.title}
+            defaultValue={note.title}
+            maxLength={200}
+            placeholder="Untitled"
+            aria-label="Note title"
+            spellCheck={false}
+            rows={1}
+            className="min-h-0 resize-none rounded-none border-0 bg-transparent p-0 font-serif text-3xl leading-tight font-semibold tracking-tight shadow-none placeholder:text-muted-foreground/60 focus-visible:ring-0 md:text-4xl dark:bg-transparent"
+            onBlur={(event) => rename(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") {
+                event.preventDefault();
+                event.currentTarget.blur();
+              }
+            }}
+          />
+          <div className="mt-3 flex flex-wrap items-end justify-between gap-3">
+            <p className="max-w-prose text-sm text-muted-foreground">
+              One idea per card. Maximize a task to set when it’s due, when to remind you, how it repeats, how much it matters and what it breaks down into. Sent tasks live in To-do and tick off here when you finish them there.
+            </p>
+            {editable.length > 1 && (
+              <Button
+                variant="ghost"
+                size="sm"
+                className="text-muted-foreground"
+                onClick={() => setOpenIds(allOpen ? new Set() : new Set(editable.map((task) => task.id)))}
+              >
+                {allOpen ? <Minimize2Icon data-icon="inline-start" /> : <Maximize2Icon data-icon="inline-start" />}
+                {allOpen ? "Minimize all" : "Maximize all"}
+              </Button>
+            )}
+          </div>
+
+          <ol className="mt-6 flex flex-col gap-3">
+            {cards.map((task) => (
+              <BrainstormEntry
+                key={task.id}
+                task={task}
+                open={openIds.has(task.id)}
+                onOpenChange={(open) => setOpen(task.id, open)}
+                onChange={(changes) => save(entryValues(task.id, followDue(task, changes)))}
+                onRemove={() => tasks.length && save(removeTaskValues(tasks, task))}
+                onAddSubtask={(changes) => save(addSubtaskValues(task, changes))}
+                onUpdateSubtask={(subtask, changes) => save(entryValues(subtask.id, changes))}
+                onRemoveSubtask={(subtask) => save(removeSubtaskValues(task, subtask))}
+              />
+            ))}
+            <li className="flex items-center gap-3 rounded-xl border border-dashed border-border py-3 pr-4 pl-4 transition-colors focus-within:border-ring/60 focus-within:bg-card">
+              <Input
+                value={nextLine}
+                aria-label="New task"
+                placeholder="Write the next idea"
+                autoComplete="off"
+                className="h-auto flex-1 rounded-none border-0 bg-transparent p-0 font-serif text-lg shadow-none placeholder:text-muted-foreground/50 focus-visible:ring-0 md:text-lg dark:bg-transparent"
+                onChange={(event) => setNextLine(event.target.value)}
+                onKeyDown={(event) => {
+                  const title = nextLine.trim();
+                  if (event.key !== "Enter" || !title) return;
+                  // Stays on this line, so ideas can be written one after another.
+                  save(addTaskValues(tasks, { title }));
+                  setNextLine("");
+                }}
+              />
+              <span aria-hidden className="shrink-0 font-mono text-xs text-muted-foreground/40">
+                ⏎
+              </span>
+            </li>
+          </ol>
+        </div>
+      </div>
+    </>
+  );
+}

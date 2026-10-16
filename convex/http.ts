@@ -1,7 +1,14 @@
 import { httpRouter } from "convex/server";
 import { authComponent, createAuth } from "./auth";
+import * as todo from "./todo_http";
 
 const http = httpRouter();
 authComponent.registerRoutes(http, createAuth);
+
+// Called by the To-do app's backend.
+http.route({ path: "/todo/tasks", method: "POST", handler: todo.tasks });
+http.route({ path: "/todo/transferred", method: "POST", handler: todo.transferred });
+http.route({ path: "/todo/completed", method: "POST", handler: todo.completed });
+http.route({ path: "/todo/disconnect", method: "POST", handler: todo.disconnect });
 
 export default http;

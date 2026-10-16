@@ -1,0 +1,60 @@
+import { httpAction, type ActionCtx } from "./_generated/server";
+import { internal } from "./_generated/api";
+import { sha256 } from "./global/todo_link";
+
+/**
+ * The endpoints the To-do app calls, each with the token it received when
+ * the user connected the two apps.
+ */
+
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+const fail = (message: string, status = 400) => json({ error: message }, status);
+
+async function ownerOf(ctx: ActionCtx, request: Request) {
+  const token = /^Bearer (.+)$/.exec(request.headers.get("Authorization") ?? "")?.[1];
+  return token ? ctx.runQuery(internal.global.todo_link.ownerForToken, { tokenHash: await sha256(token) }) : null;
+}
+async function readBody(request: Request): Promise<Record<string, unknown> | null> {
+  const body: unknown = await request.json().catch(() => null);
+  return body && typeof body === "object" && !Array.isArray(body) ? (body as Record<string, unknown>) : null;
+}
+
+export const tasks = httpAction(async (ctx, request) => {
+  const ownerId = await ownerOf(ctx, request);
+  if (!ownerId) return fail("Not connected", 401);
+  return json({ notes: await ctx.runQuery(internal.global.todo_link.noteTasksFor, { ownerId }) });
+});
+
+export const transferred = httpAction(async (ctx, request) => {
+  const ownerId = await ownerOf(ctx, request);
+  if (!ownerId) return fail("Not connected", 401);
+  const body = await readBody(request);
+  try {
+    await ctx.runMutation(internal.global.todo_link.markTransferred, {
+      ownerId, noteId: body?.noteId as string, items: body?.items as never,
+      ...(body?.link ? { link: body.link as never } : {}),
+    });
+  } catch {
+    return fail("Send a note ID and the transferred tasks");
+  }
+  return json({ ok: true });
+});
+
+export const completed = httpAction(async (ctx, request) => {
+  const ownerId = await ownerOf(ctx, request);
+  if (!ownerId) return fail("Not connected", 401);
+  const body = await readBody(request);
+  if (typeof body?.noteId !== "string" || typeof body.entryId !== "string" || typeof body.completed !== "boolean")
+    return fail("Send a note ID, an entry ID and whether it is completed");
+  await ctx.runMutation(internal.global.todo_link.markCompleted, {
+    ownerId, noteId: body.noteId, entryId: body.entryId, completed: body.completed,
+  });
+  return json({ ok: true });
+});
+
+export const disconnect = httpAction(async (ctx, request) => {
+  const ownerId = await ownerOf(ctx, request);
+  if (ownerId) await ctx.runMutation(internal.global.todo_link.forgetLink, { ownerId });
+  return json({ ok: true });
+});

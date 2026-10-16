@@ -1,6 +1,7 @@
 "use client";
 import { usePathname } from "next/navigation";
 import { HomePage } from "../(workspace)/_components/home-page";
+import { ConnectTodoPage } from "../(workspace)/connect/todo/_components/connect-todo-page";
 import { FolderPage } from "../(workspace)/folders/[folderId]/_components/folder-page";
 import { NotePage } from "../(workspace)/notes/[noteId]/_components/note-page";
 import { SearchPage } from "../(workspace)/search/_components/search-page";
@@ -9,6 +10,7 @@ export function WorkspaceRoutes() {
   const pathname = usePathname();
   if (pathname === "/") return <HomePage />;
   if (pathname === "/search") return <SearchPage />;
+  if (pathname === "/connect/todo") return <ConnectTodoPage />;
   const match = /^\/(folders|notes)\/([^/]+)$/.exec(pathname);
   if (match?.[1] === "folders") return <FolderPage key={match[2]} folderId={match[2]} />;
   if (match?.[1] === "notes") return <NotePage key={match[2]} noteId={match[2]} />;

@@ -1,6 +1,8 @@
 import { v, ConvexError } from "convex/values";
 import { action } from "../_generated/server";
 import { internal } from "../_generated/api";
+import { authComponent } from "../auth";
+import { callTodo, linkValidator, type Transferred } from "../global/todo_link";
 export const uploadImage = action({
   args: { noteId: v.id("notes"), bytes: v.bytes(), contentType: v.string() },
   returns: v.string(),
@@ -31,5 +33,41 @@ export const uploadImage = action({
       await ctx.storage.delete(storageId);
       throw error;
     }
+  },
+});
+
+const workspacesValidator = v.array(v.object({
+  id: v.string(), title: v.string(),
+  lists: v.array(v.object({ id: v.string(), title: v.string() })),
+}));
+
+/** The To-do workspaces and lists a brainstorming note can send to. */
+export const todoLists = action({
+  args: {},
+  returns: workspacesValidator,
+  handler: async (ctx) => {
+    const user = await authComponent.getAuthUser(ctx);
+    const body = await callTodo(ctx, user._id, "/notes/lists", {}) as { workspaces: { id: string; title: string; lists: { id: string; title: string }[] }[] };
+    return body.workspaces;
+  },
+});
+
+/** Sends the note's open tasks to its To-do list and marks them transferred. */
+export const sendToTodo = action({
+  args: { noteId: v.string(), timeZone: v.string(), link: v.optional(linkValidator) },
+  returns: v.number(),
+  handler: async (ctx, args) => {
+    const user = await authComponent.getAuthUser(ctx);
+    const note = await ctx.runQuery(internal.global.todo_link.noteForTransfer, { ownerId: user._id, noteId: args.noteId });
+    const link = args.link ?? note.link;
+    if (!link) throw new ConvexError("Choose a To-do list first");
+    if (!note.tasks.length) return 0;
+    const body = await callTodo(ctx, user._id, "/notes/transfer", {
+      noteId: note.noteId, listId: link.listId, timeZone: args.timeZone, tasks: note.tasks,
+    }) as { transferred: Transferred[] };
+    await ctx.runMutation(internal.global.todo_link.markTransferred, {
+      ownerId: user._id, noteId: note.noteId, items: body.transferred, ...(args.link ? { link: args.link } : {}),
+    });
+    return body.transferred.length;
   },
 });

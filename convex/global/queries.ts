@@ -70,3 +70,15 @@ export const syncNotes = query({
     return { ...result, page: await Promise.all(result.page.map((row) => noteRecord(ctx, row))) };
   },
 });
+
+/** Whether this account is connected to the To-do app. */
+export const todoConnection = query({
+  args: {},
+  returns: v.union(v.null(), v.object({ connectedAt: v.number() })),
+  handler: async (ctx) => {
+    const user = await authComponent.safeGetAuthUser(ctx);
+    if (!user) return null;
+    const link = await ctx.db.query("todoLinks").withIndex("by_ownerId", (q) => q.eq("ownerId", user._id)).unique();
+    return link ? { connectedAt: link.connectedAt } : null;
+  },
+});

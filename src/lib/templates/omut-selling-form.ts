@@ -1,5 +1,5 @@
 import { format } from "date-fns";
-import type { FieldRect, Template, TemplateField } from "./types";
+import type { FieldRect, PdfTemplate, TemplateField } from "./types";
 
 // Coordinates are measured from the printed PDF (points, top-left origin).
 // Every character box on this form is 13.7pt square.
@@ -32,7 +32,8 @@ const officeRow = (id: string, label: string, y: number): TemplateField[] => [
 ];
 
 /** Old Mutual Unit Trust Company (Malawi) Limited — Unit Trust Selling Form (2022). */
-export const omutSellingForm: Template = {
+export const omutSellingForm: PdfTemplate = {
+  kind: "pdf",
   key: "omut-selling-form",
   name: "Unit Trust Selling Form",
   description:

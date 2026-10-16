@@ -31,13 +31,18 @@ export type TemplateField =
       options: readonly { value: string; rect: FieldRect }[];
     };
 
-export type Template = {
+type TemplateInfo = {
   /** Stored on the note as `templateKey`; never renamed once released. */
   key: string;
   name: string;
   description: string;
   /** Title given to a note created from this template on `date`. */
   title: (date: Date) => string;
+};
+
+/** A printed form filled in on its page images and downloaded as a PDF. */
+export type PdfTemplate = TemplateInfo & {
+  kind: "pdf";
   /** The original PDF, filled in on download. */
   pdf: string;
   /** Page size in PDF points; field rects use the same units. */
@@ -46,3 +51,8 @@ export type Template = {
   pages: readonly { src: string; width: number; height: number }[];
   fields: readonly TemplateField[];
 };
+
+/** A list of to-do tasks shaped like the To-do app's entries. */
+export type TasksTemplate = TemplateInfo & { kind: "tasks" };
+
+export type Template = PdfTemplate | TasksTemplate;

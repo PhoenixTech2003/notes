@@ -10,7 +10,8 @@ export default defineSchema({
   notes: defineTable(noteFields)
     .index("by_ownerId_and_folderId", ["ownerId", "folderId"])
     .index("by_ownerId_and_updatedAt", ["ownerId", "updatedAt"])
-    .index("by_ownerId_and_clientId", ["ownerId", "clientId"]),
+    .index("by_ownerId_and_clientId", ["ownerId", "clientId"])
+    .index("by_ownerId_and_templateKey", ["ownerId", "templateKey"]),
   noteContents: defineTable({
     noteId: v.id("notes"),
     ownerId: v.string(),
@@ -33,4 +34,21 @@ export default defineSchema({
     noteId: v.id("notes"),
     storageId: v.id("_storage"),
   }).index("by_noteId", ["noteId"]),
+
+  // A user's connection to the To-do app. Each side keeps the token it sends
+  // and only a hash of the one it receives.
+  todoLinks: defineTable({
+    ownerId: v.string(),
+    todoToken: v.string(),
+    notesTokenHash: v.string(),
+    connectedAt: v.number(),
+  })
+    .index("by_ownerId", ["ownerId"])
+    .index("by_notesTokenHash", ["notesTokenHash"]),
+  // A connection started here and waiting for the user to approve it in To-do.
+  todoConnects: defineTable({
+    ownerId: v.string(),
+    state: v.string(),
+    expiresAt: v.number(),
+  }).index("by_state", ["state"]),
 });

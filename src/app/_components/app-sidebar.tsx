@@ -5,18 +5,25 @@ import { AppIcon } from "@/app/_components/app-icon";
 import { WorkspaceLink as Link } from "@/state/navigation";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { useAction, useQuery } from "convex/react";
 import {
   ChevronsUpDownIcon,
   FolderPlusIcon,
+  LinkIcon,
   LogOutIcon,
   SearchIcon,
+  UnlinkIcon,
 } from "lucide-react";
+import { useConnectTodo } from "@/hooks/use-connect-todo";
+import { toast } from "@/components/ui/toast";
+import { api } from "../../../convex/_generated/api";
 import { ThemeToggle } from "@/app/_components/theme-toggle";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Kbd, KbdGroup } from "@/components/ui/kbd";
@@ -138,6 +145,8 @@ function UserMenu() {
             <ChevronsUpDownIcon className="text-muted-foreground" />
           </DropdownMenuTrigger>
           <DropdownMenuContent side="top">
+            <TodoConnectionItem />
+            <DropdownMenuSeparator />
             <DropdownMenuItem
               onClick={async () => {
                 await authClient.signOut();
@@ -153,5 +162,33 @@ function UserMenu() {
         </DropdownMenu>
       </SidebarMenuItem>
     </SidebarMenu>
+  );
+}
+
+/** Connects this account to the To-do app, or disconnects it. */
+function TodoConnectionItem() {
+  const connection = useQuery(api.global.queries.todoConnection);
+  const { connect, connecting } = useConnectTodo();
+  const disconnect = useAction(api.global.actions.disconnectTodo);
+
+  if (connection === undefined) return null;
+  if (!connection)
+    return (
+      <DropdownMenuItem disabled={connecting} onClick={() => void connect()}>
+        <LinkIcon />
+        Connect To-do
+      </DropdownMenuItem>
+    );
+  return (
+    <DropdownMenuItem
+      onClick={() =>
+        void disconnect().then(() =>
+          toast.add({ title: "Disconnected To-do", description: "Sent tasks stay in To-do; they no longer tick off here." }),
+        )
+      }
+    >
+      <UnlinkIcon />
+      Disconnect To-do
+    </DropdownMenuItem>
   );
 }

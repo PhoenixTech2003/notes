@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { PDFDocument } from "pdf-lib";
 import { afterEach, expect, test, vi } from "vitest";
 import { fillTemplatePdf } from "./fill-pdf";
-import { cellsKey, templates } from ".";
+import { cellsKey, pdfTemplates as templates } from ".";
 
 afterEach(() => vi.unstubAllGlobals());
 

@@ -66,7 +66,7 @@ export async function noteRecord(ctx: QueryCtx, row: Doc<"notes">): Promise<Sync
  * devices filling different fields of one form both keep their answers. An
  * empty value clears the field rather than storing a blank entry.
  */
-function mergeTemplateValues(stored: Record<string, string> | undefined, patch: Record<string, string> | undefined) {
+export function mergeTemplateValues(stored: Record<string, string> | undefined, patch: Record<string, string> | undefined) {
   const merged = { ...stored };
   for (const [key, value] of Object.entries(patch ?? {})) {
     if (value === "") delete merged[key];

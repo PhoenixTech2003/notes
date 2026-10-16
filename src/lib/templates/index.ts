@@ -1,10 +1,14 @@
+import { brainstorming } from "./brainstorming";
 import { omutSellingForm } from "./omut-selling-form";
 import { rippleAfricaContract } from "./ripple-africa-contract";
 import type { Template } from "./types";
 
 export type * from "./types";
 
-export const templates: readonly Template[] = [omutSellingForm, rippleAfricaContract];
+export const templates: readonly Template[] = [omutSellingForm, rippleAfricaContract, brainstorming];
+
+/** Templates that fill in a printed PDF form. */
+export const pdfTemplates = templates.filter((template) => template.kind === "pdf");
 
 export function getTemplate(key: string | null | undefined) {
   return templates.find((template) => template.key === key) ?? null;

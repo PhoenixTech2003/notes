@@ -1,6 +1,6 @@
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from "pdf-lib";
 import { cellCount, isImageValue } from ".";
-import type { FieldRect, Template } from "./types";
+import type { FieldRect, PdfTemplate } from "./types";
 
 const INK = rgb(0.08, 0.16, 0.45);
 // The printed boxes' stroke, so redrawn boxes match the form.
@@ -9,7 +9,7 @@ const BOX = rgb(0.58, 0.59, 0.6);
 const printable = (text: string) => text.replace(/[^\x20-\x7e\xa0-\xff]/g, "?");
 
 /** The template's original PDF with the note's answers written onto it. */
-export async function fillTemplatePdf(template: Template, values: Record<string, string>) {
+export async function fillTemplatePdf(template: PdfTemplate, values: Record<string, string>) {
   const pdf = await PDFDocument.load(await (await fetch(template.pdf)).arrayBuffer());
   const [mono, sans, script] = await Promise.all([
     pdf.embedFont(StandardFonts.Courier),
