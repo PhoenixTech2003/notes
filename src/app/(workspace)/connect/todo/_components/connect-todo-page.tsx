@@ -19,7 +19,7 @@ import { WorkspaceHeader } from "../../../../_components/workspace-header";
  */
 export function ConnectTodoPage() {
   const [{ code, state }, setParams] = useQueryStates(connectTodoParsers);
-  const finish = useAction(api["connect-todo"].actions.finishTodoConnect);
+  const finish = useAction(api.connect_todo.actions.finishTodoConnect);
   const connection = useQuery(api.global.queries.todoConnection);
   const { connect, connecting } = useConnectTodo();
   const [error, setError] = useState<string | null>(null);

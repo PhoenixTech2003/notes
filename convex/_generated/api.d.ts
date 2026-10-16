@@ -9,7 +9,7 @@
  */
 
 import type * as auth from "../auth.js";
-import type * as connect_todo_actions from "../connect-todo/actions.js";
+import type * as connect_todo_actions from "../connect_todo/actions.js";
 import type * as global_actions from "../global/actions.js";
 import type * as global_todo_link from "../global/todo_link.js";
 import type * as todo_http from "../todo_http.js";
@@ -31,7 +31,7 @@ import type {
 
 declare const fullApi: ApiFromModules<{
   auth: typeof auth;
-  "connect-todo/actions": typeof connect_todo_actions;
+  "connect_todo/actions": typeof connect_todo_actions;
   "global/actions": typeof global_actions;
   "global/todo_link": typeof global_todo_link;
   todo_http: typeof todo_http;
