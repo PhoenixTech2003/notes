@@ -63,7 +63,7 @@ export function BrainstormEntry({
               defaultValue={task.title}
               autoFocus={!task.title}
               rows={1}
-              className="min-h-0 resize-none rounded-none border-0 bg-transparent p-0 font-serif text-lg leading-snug font-medium shadow-none focus-visible:ring-0 md:text-lg dark:bg-transparent"
+              className="min-h-0 resize-none overflow-hidden rounded-none border-0 bg-transparent p-0 font-serif text-lg leading-snug font-medium shadow-none focus-visible:ring-0 md:text-lg dark:bg-transparent"
               onBlur={(event) => {
                 const title = event.target.value.trim();
                 if (title && title !== task.title) onChange({ title });
@@ -80,7 +80,7 @@ export function BrainstormEntry({
               placeholder="Anything worth remembering"
               defaultValue={task.description}
               rows={1}
-              className="min-h-0 resize-none rounded-none border-0 bg-transparent p-0 text-sm leading-relaxed text-muted-foreground shadow-none focus-visible:ring-0 md:text-sm dark:bg-transparent"
+              className="min-h-0 resize-none overflow-hidden rounded-none border-0 bg-transparent p-0 text-sm leading-relaxed text-muted-foreground shadow-none focus-visible:ring-0 md:text-sm dark:bg-transparent"
               onBlur={(event) => {
                 if (event.target.value !== task.description) onChange({ description: event.target.value });
               }}

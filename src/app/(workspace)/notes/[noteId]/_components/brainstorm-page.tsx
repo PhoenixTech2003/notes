@@ -141,7 +141,7 @@ export function BrainstormPage({ noteId }: { noteId: string }) {
             aria-label="Note title"
             spellCheck={false}
             rows={1}
-            className="min-h-0 resize-none rounded-none border-0 bg-transparent p-0 font-serif text-3xl leading-tight font-semibold tracking-tight shadow-none placeholder:text-muted-foreground/60 focus-visible:ring-0 md:text-4xl dark:bg-transparent"
+            className="min-h-0 resize-none overflow-hidden rounded-none border-0 bg-transparent p-0 font-serif text-3xl leading-tight font-semibold tracking-tight shadow-none placeholder:text-muted-foreground/60 focus-visible:ring-0 md:text-4xl dark:bg-transparent"
             onBlur={(event) => rename(event.target.value)}
             onKeyDown={(event) => {
               if (event.key === "Enter") {
