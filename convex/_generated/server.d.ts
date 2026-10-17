@@ -33,9 +33,9 @@ type Env = {
   readonly BETTER_AUTH_SECRET: string;
   readonly GOOGLE_CLIENT_ID: string;
   readonly GOOGLE_CLIENT_SECRET: string;
+  readonly SITE_URL: string;
   readonly TODO_API_URL: string | undefined;
   readonly TODO_APP_URL: string | undefined;
-  readonly SITE_URL: string;
 };
 
 /**
