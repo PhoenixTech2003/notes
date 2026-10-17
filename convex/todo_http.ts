@@ -2,6 +2,7 @@ import { ConvexError } from "convex/values";
 import { httpAction, type ActionCtx } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { sha256 } from "./global/todo_link";
+import { calendarTodos } from "./global/todo_calendar";
 
 /**
  * The endpoints the To-do app calls, each with the token it received when
@@ -76,6 +77,18 @@ export const reschedule = httpAction(async (ctx, request) => {
   } catch (error) {
     return fail(error instanceof ConvexError ? String(error.data) : "Unable to move this task");
   }
+  return json({ ok: true });
+});
+
+/** To-do's snapshot of its open todos, sent after each change. */
+export const calendarMirror = httpAction(async (ctx, request) => {
+  const ownerId = await ownerOf(ctx, request);
+  if (!ownerId) return fail("Not connected", 401);
+  const body = await readBody(request);
+  if (!Array.isArray(body?.todos) || typeof body.takenAt !== "number") return fail("Send the todos and when they were read");
+  await ctx.runMutation(internal.global.todo_calendar.storeTodoCalendar, {
+    ownerId, todos: calendarTodos(body.todos as Record<string, never>[]), takenAt: body.takenAt,
+  });
   return json({ ok: true });
 });
 

@@ -3,6 +3,7 @@ import type { Doc } from "../_generated/dataModel";
 import { env, internalMutation, internalQuery, type ActionCtx, type MutationCtx } from "../_generated/server";
 import { internal } from "../_generated/api";
 import { mergeTemplateValues } from "./sync_model";
+import { queueCalendarPush } from "./todo_calendar";
 
 /**
  * The link between Notes and the To-do app. Brainstorming notes keep their
@@ -92,6 +93,7 @@ async function applyValues(ctx: MutationCtx, note: Doc<"notes">, patch: Record<s
     revision: note.revision + 1,
     updatedAt: Date.now(),
   });
+  await queueCalendarPush(ctx, note.ownerId);
 }
 async function brainstormNote(ctx: MutationCtx, ownerId: string, noteId: string) {
   const id = ctx.db.normalizeId("notes", noteId);
@@ -151,7 +153,8 @@ export const noteCalendarFor = internalQuery({
         if (task.dueDate >= from && task.dueDate <= to && values[`${task.entryId}:completed`] !== DONE)
           result.push({ noteId: note._id, noteTitle: note.title, entryId: task.entryId, title: task.title, dueDate: task.dueDate, dueTime: task.dueTime });
     }
-    return result;
+    // The soonest 500, so a snapshot stays well inside one document.
+    return result.sort((a, b) => a.dueDate.localeCompare(b.dueDate)).slice(0, 500);
   },
 });
 
@@ -260,6 +263,8 @@ export const saveLink = internalMutation({
     const existing = await ctx.db.query("todoLinks").withIndex("by_ownerId", q => q.eq("ownerId", args.ownerId)).unique();
     if (existing) await ctx.db.delete("todoLinks", existing._id);
     await ctx.db.insert("todoLinks", { ...args, connectedAt: Date.now() });
+    // To-do's calendar starts out with what is already due here.
+    await queueCalendarPush(ctx, args.ownerId);
     return null;
   },
 });
@@ -269,6 +274,8 @@ export const forgetLink = internalMutation({
   handler: async (ctx, { ownerId }) => {
     const existing = await ctx.db.query("todoLinks").withIndex("by_ownerId", q => q.eq("ownerId", ownerId)).unique();
     if (existing) await ctx.db.delete("todoLinks", existing._id);
+    const calendar = await ctx.db.query("todoCalendars").withIndex("by_ownerId", q => q.eq("ownerId", ownerId)).unique();
+    if (calendar) await ctx.db.delete("todoCalendars", calendar._id);
     return null;
   },
 });

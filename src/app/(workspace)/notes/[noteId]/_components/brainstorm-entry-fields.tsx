@@ -99,7 +99,6 @@ export const DueAgendaContext = createContext<{
   reschedule: (entry: NoteTask, due: Due) => void;
   todos: CalendarTodo[];
   rescheduleTodo: (todo: CalendarTodo, due: Due) => void;
-  refreshTodos: () => void;
 } | null>(null);
 
 const TODO = "todo:";
@@ -115,7 +114,7 @@ const accent = (priority: Priority | undefined) => (priority && priority !== "no
 function useDueAgenda(entryId: string | undefined): Agenda | undefined {
   const context = use(DueAgendaContext);
   if (!context) return undefined;
-  const { noteId, tasks, reschedule, todos, rescheduleTodo, refreshTodos } = context;
+  const { noteId, tasks, reschedule, todos, rescheduleTodo } = context;
   // Moving or clearing reaches the note task or To-do todo the item stands for.
   function apply(id: string, due: (entry: Due) => Due) {
     const todo = id.startsWith(TODO) && todos.find((entry) => TODO + entry.id === id);
@@ -159,7 +158,6 @@ function useDueAgenda(entryId: string | undefined): Agenda | undefined {
         return due.dueTime && dueAt(due) < new Date() ? { ...due, dueTime: "" } : due;
       }),
     onClear: (item) => apply(item.id, () => ({ dueDate: "", dueTime: "" })),
-    onOpen: refreshTodos,
   };
 }
 

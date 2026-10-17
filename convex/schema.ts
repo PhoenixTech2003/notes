@@ -1,6 +1,6 @@
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
-import { folderFields, noteFields } from "./validators";
+import { calendarTodoValidator, folderFields, noteFields } from "./validators";
 
 export default defineSchema({
   folders: defineTable(folderFields)
@@ -42,9 +42,18 @@ export default defineSchema({
     todoToken: v.string(),
     notesTokenHash: v.string(),
     connectedAt: v.number(),
+    // The pending job that sends To-do a fresh calendar snapshot.
+    calendarPushId: v.optional(v.id("_scheduled_functions")),
   })
     .index("by_ownerId", ["ownerId"])
     .index("by_notesTokenHash", ["notesTokenHash"]),
+  // To-do's open todos for the due-date calendar, as To-do last sent them.
+  // To-do replaces the whole snapshot (at most 500 todos) after each change.
+  todoCalendars: defineTable({
+    ownerId: v.string(),
+    todos: v.array(calendarTodoValidator),
+    syncedAt: v.number(),
+  }).index("by_ownerId", ["ownerId"]),
   // A connection started here and waiting for the user to approve it in To-do.
   todoConnects: defineTable({
     ownerId: v.string(),

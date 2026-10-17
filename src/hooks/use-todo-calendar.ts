@@ -1,48 +1,53 @@
 "use client";
 
-import { useAction } from "convex/react";
-import { useEffect, useState } from "react";
+import { useAction, useQuery } from "convex/react";
+import { useEffect, useRef, useState } from "react";
 import type { FunctionReturnType } from "convex/server";
-import { addMonths, endOfMonth, format, startOfMonth, subMonths } from "date-fns";
 import { api } from "../../convex/_generated/api";
 import { toast } from "@/components/ui/toast";
 import { errorMessage } from "@/lib/error-message";
 
-export type CalendarTodo = FunctionReturnType<typeof api.note.actions.todoCalendar>[number];
-
-const day = (date: Date) => format(date, "yyyy-MM-dd");
+export type CalendarTodo = NonNullable<FunctionReturnType<typeof api.note.queries.todoCalendar>>["todos"][number];
+type Due = { dueDate: string; dueTime: string };
 
 /**
- * The To-do app's open todos due from last month to a year ahead, for the
- * due-date calendar, and moving them to another day. Empty until To-do is
- * connected; the calendar works without them if To-do can't be reached.
+ * The To-do app's open todos for the due-date calendar, live: To-do sends a
+ * fresh snapshot after every change. Moves show at once, until the snapshot
+ * that includes them arrives. Empty until To-do is connected.
  */
 export function useTodoCalendar(connected: boolean) {
-  const load = useAction(api.note.actions.todoCalendar);
+  const snapshot = useQuery(api.note.queries.todoCalendar, connected ? {} : "skip");
+  const fill = useAction(api.note.actions.syncTodoCalendar);
   const move = useAction(api.note.actions.rescheduleTodo);
-  const [todos, setTodos] = useState<CalendarTodo[]>([]);
+  const filled = useRef(false);
+  // Moves made since the snapshot taken at `after`.
+  const [moves, setMoves] = useState<{ after: number; due: Record<string, Due> }>({ after: 0, due: {} });
 
-  function refresh() {
-    if (!connected) return;
-    const now = new Date();
-    load({ from: day(startOfMonth(subMonths(now, 1))), to: day(endOfMonth(addMonths(now, 12))) })
-      .then(setTodos)
-      .catch(() => undefined);
-  }
+  // A connection made before snapshots existed fills its first one here.
+  useEffect(() => {
+    if (!connected || snapshot !== null || filled.current) return;
+    filled.current = true;
+    fill().catch(() => undefined);
+  }, [connected, snapshot, fill]);
 
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- load once To-do is connected; the calendar refreshes as it opens
-  useEffect(refresh, [connected]);
+  const syncedAt = snapshot?.syncedAt ?? 0;
+  const moved = syncedAt > moves.after ? {} : moves.due;
+  const todos = connected
+    ? (snapshot?.todos ?? []).flatMap((todo) => {
+        const due = moved[todo.id];
+        return !due ? [todo] : due.dueDate ? [{ ...todo, ...due }] : [];
+      })
+    : [];
 
-  async function reschedule(todo: CalendarTodo, due: { dueDate: string; dueTime: string }) {
-    // Shown at once; a todo taken off the calendar drops out of the list.
-    setTodos((current) => current.flatMap((entry) => (entry.id !== todo.id ? [entry] : due.dueDate ? [{ ...entry, ...due }] : [])));
+  async function reschedule(todo: CalendarTodo, due: Due) {
+    setMoves({ after: syncedAt, due: { ...moved, [todo.id]: due } });
     try {
       await move({ todoId: todo.id, ...due });
     } catch (cause) {
+      setMoves((current) => ({ ...current, due: Object.fromEntries(Object.entries(current.due).filter(([id]) => id !== todo.id)) }));
       toast.add({ type: "error", title: "Unable to move this To-do task", description: errorMessage(cause) });
     }
-    refresh();
   }
 
-  return { todos: connected ? todos : [], refresh, reschedule };
+  return { todos, reschedule };
 }

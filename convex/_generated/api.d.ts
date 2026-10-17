@@ -14,6 +14,7 @@ import type * as global_actions from "../global/actions.js";
 import type * as global_mutations from "../global/mutations.js";
 import type * as global_queries from "../global/queries.js";
 import type * as global_sync_model from "../global/sync_model.js";
+import type * as global_todo_calendar from "../global/todo_calendar.js";
 import type * as global_todo_link from "../global/todo_link.js";
 import type * as http from "../http.js";
 import type * as model from "../model.js";
@@ -36,6 +37,7 @@ declare const fullApi: ApiFromModules<{
   "global/mutations": typeof global_mutations;
   "global/queries": typeof global_queries;
   "global/sync_model": typeof global_sync_model;
+  "global/todo_calendar": typeof global_todo_calendar;
   "global/todo_link": typeof global_todo_link;
   http: typeof http;
   model: typeof model;

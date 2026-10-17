@@ -3,6 +3,7 @@ import { convexTest } from "convex-test";
 import { describe, expect, test } from "vitest";
 import { internal } from "./_generated/api";
 import schema from "./schema";
+import { calendarTodos } from "./global/todo_calendar";
 const modules = import.meta.glob("./**/*.ts");
 
 const reminder = Date.UTC(2099, 2, 4, 8, 30);
@@ -47,5 +48,44 @@ describe("To-do's calendar", () => {
     await expect(
       t.mutation(internal.global.todo_link.rescheduleEntry, { ownerId: "owner", noteId, entryId: "t2", dueDate: "2099-03-06", dueTime: "" }),
     ).rejects.toThrow();
+  });
+});
+
+describe("the mirrored To-do calendar", () => {
+  const todo = (title: string) => ({
+    id: title, title, dueDate: "2099-03-04", dueTime: "", priority: "none" as const, workspaceTitle: "", listTitle: "", recurring: false,
+  });
+
+  test("keeps the newest snapshot, even when an older one arrives late", async () => {
+    const { t } = await setup();
+    const store = (title: string, takenAt: number) =>
+      t.mutation(internal.global.todo_calendar.storeTodoCalendar, { ownerId: "owner", todos: [todo(title)], takenAt });
+    await store("newer", 2);
+    await store("older", 1);
+    const snapshot = await t.run((ctx) => ctx.db.query("todoCalendars").withIndex("by_ownerId", (q) => q.eq("ownerId", "owner")).unique());
+    expect(snapshot).toMatchObject({ todos: [todo("newer")], syncedAt: 2 });
+  });
+
+  test("a brainstorming change queues one push to To-do, only when connected", async () => {
+    const { t, noteId } = await setup();
+    const link = () => t.run((ctx) => ctx.db.query("todoLinks").withIndex("by_ownerId", (q) => q.eq("ownerId", "owner")).unique());
+    const move = (dueDate: string) =>
+      t.mutation(internal.global.todo_link.rescheduleEntry, { ownerId: "owner", noteId, entryId: "t1", dueDate, dueTime: "" });
+
+    await move("2099-03-05");
+    expect(await link()).toBeNull();
+
+    await t.run((ctx) => ctx.db.insert("todoLinks", { ownerId: "owner", todoToken: "token", notesTokenHash: "hash", connectedAt: 1 }));
+    await move("2099-03-06");
+    const queued = (await link())?.calendarPushId;
+    expect(queued).toBeDefined();
+    await move("2099-03-07");
+    expect((await link())?.calendarPushId).toBe(queued);
+  });
+
+  test("calendarTodos fills what an older To-do leaves out", () => {
+    expect(calendarTodos([{ id: "a", title: "A", dueDate: "2099-03-04" }])).toEqual([
+      { id: "a", title: "A", dueDate: "2099-03-04", dueTime: "", priority: "none", workspaceTitle: "", listTitle: "", recurring: false },
+    ]);
   });
 });

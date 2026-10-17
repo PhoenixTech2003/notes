@@ -3,17 +3,30 @@ import { mutation, internalMutation } from "../_generated/server";
 import { internal } from "../_generated/api";
 import { owner } from "../model";
 import { syncFolder, syncNote, folderWrite, noteWrite, writeFolder, writeNote, removeNote } from "./sync_model";
+import { queueCalendarPush } from "./todo_calendar";
+import { BRAINSTORMING } from "./todo_link";
 
 // Idempotent upserts used by the local-first replicas in `src/state`.
 export const syncFolderWrite = mutation({
   args: { record: folderWrite, deviceId: v.optional(v.string()) },
   returns: syncFolder,
-  handler: async (ctx, { record, deviceId }) => writeFolder(ctx, await owner(ctx), record, deviceId),
+  handler: async (ctx, { record, deviceId }) => {
+    const ownerId = await owner(ctx);
+    const folder = await writeFolder(ctx, ownerId, record, deviceId);
+    // A deleted folder takes its brainstorming notes off To-do's calendar.
+    if (folder.deleted) await queueCalendarPush(ctx, ownerId);
+    return folder;
+  },
 });
 export const syncNoteWrite = mutation({
   args: { record: noteWrite, deviceId: v.optional(v.string()) },
   returns: syncNote,
-  handler: async (ctx, { record, deviceId }) => writeNote(ctx, await owner(ctx), record, deviceId),
+  handler: async (ctx, { record, deviceId }) => {
+    const ownerId = await owner(ctx);
+    const note = await writeNote(ctx, ownerId, record, deviceId);
+    if (note.templateKey === BRAINSTORMING) await queueCalendarPush(ctx, ownerId);
+    return note;
+  },
 });
 
 export const purgeFolder = internalMutation({

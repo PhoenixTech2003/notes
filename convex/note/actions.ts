@@ -3,6 +3,8 @@ import { action } from "../_generated/server";
 import { internal } from "../_generated/api";
 import { authComponent } from "../auth";
 import { callTodo, linkValidator, type Transferred } from "../global/todo_link";
+import { calendarStart, calendarTodos } from "../global/todo_calendar";
+import { calendarTodoValidator } from "../validators";
 export const uploadImage = action({
   args: { noteId: v.id("notes"), bytes: v.bytes(), contentType: v.string() },
   returns: v.string(),
@@ -72,11 +74,6 @@ export const sendToTodo = action({
   },
 });
 
-const PRIORITIES = ["none", "low", "medium", "high"] as const;
-const calendarTodoValidator = v.object({
-  id: v.string(), title: v.string(), dueDate: v.string(), dueTime: v.string(),
-  priority: v.union(...PRIORITIES.map(p => v.literal(p))), workspaceTitle: v.string(), listTitle: v.string(), recurring: v.boolean(),
-});
 type CalendarTodo = Infer<typeof calendarTodoValidator>;
 
 /** Open To-do todos due from one day to another, for the due-date calendar. */
@@ -86,12 +83,20 @@ export const todoCalendar = action({
   handler: async (ctx, args) => {
     const user = await authComponent.getAuthUser(ctx);
     const body = await callTodo(ctx, user._id, "/notes/calendar", args) as { todos: Partial<CalendarTodo>[] };
-    // Field by field, so a To-do deployment that is older or newer than this one still fits.
-    return body.todos.map((todo): CalendarTodo => ({
-      id: todo.id ?? "", title: todo.title ?? "", dueDate: todo.dueDate ?? "", dueTime: todo.dueTime ?? "",
-      priority: PRIORITIES.find(p => p === todo.priority) ?? "none",
-      workspaceTitle: todo.workspaceTitle ?? "", listTitle: todo.listTitle ?? "", recurring: todo.recurring ?? false,
-    }));
+    return calendarTodos(body.todos);
+  },
+});
+
+/** Fetches To-do's calendar once, for a calendar that has no snapshot yet. */
+export const syncTodoCalendar = action({
+  args: {},
+  returns: v.null(),
+  handler: async (ctx) => {
+    const user = await authComponent.getAuthUser(ctx);
+    const takenAt = Date.now();
+    const body = await callTodo(ctx, user._id, "/notes/calendar", { from: calendarStart(), to: "9999-12-31" }) as { todos: Partial<CalendarTodo>[] };
+    await ctx.runMutation(internal.global.todo_calendar.storeTodoCalendar, { ownerId: user._id, todos: calendarTodos(body.todos), takenAt });
+    return null;
   },
 });
 

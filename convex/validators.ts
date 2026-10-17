@@ -26,3 +26,10 @@ export const noteFields = {
   templateKey: v.optional(v.string()),
   templateValues: v.optional(v.record(v.string(), v.string())),
 };
+
+/** An open To-do todo with a due date, as the due-date calendar shows it. */
+export const PRIORITIES = ["none", "low", "medium", "high"] as const;
+export const calendarTodoValidator = v.object({
+  id: v.string(), title: v.string(), dueDate: v.string(), dueTime: v.string(),
+  priority: v.union(...PRIORITIES.map(p => v.literal(p))), workspaceTitle: v.string(), listTitle: v.string(), recurring: v.boolean(),
+});

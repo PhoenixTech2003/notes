@@ -1,6 +1,20 @@
 import { v } from "convex/values";
 import { query } from "../_generated/server";
 import { owner, ownedNote } from "../model";
+import { authComponent } from "../auth";
+import { calendarTodoValidator } from "../validators";
+
+/** To-do's open todos for the due-date calendar, live; null until the first snapshot arrives. */
+export const todoCalendar = query({
+  args: {},
+  returns: v.union(v.null(), v.object({ todos: v.array(calendarTodoValidator), syncedAt: v.number() })),
+  handler: async (ctx) => {
+    const user = await authComponent.safeGetAuthUser(ctx);
+    if (!user) return null;
+    const snapshot = await ctx.db.query("todoCalendars").withIndex("by_ownerId", q => q.eq("ownerId", user._id)).unique();
+    return snapshot ? { todos: snapshot.todos, syncedAt: snapshot.syncedAt } : null;
+  },
+});
 
 export const image = query({
   args: { id: v.string() },

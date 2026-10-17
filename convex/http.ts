@@ -12,5 +12,6 @@ http.route({ path: "/todo/completed", method: "POST", handler: todo.completed })
 http.route({ path: "/todo/disconnect", method: "POST", handler: todo.disconnect });
 http.route({ path: "/todo/calendar", method: "POST", handler: todo.calendar });
 http.route({ path: "/todo/reschedule", method: "POST", handler: todo.reschedule });
+http.route({ path: "/todo/calendar-mirror", method: "POST", handler: todo.calendarMirror });
 
 export default http;

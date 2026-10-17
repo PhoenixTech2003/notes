@@ -42,8 +42,6 @@ export type Agenda = {
   items: AgendaItem[];
   onMove: (item: AgendaItem, day: Date) => void;
   onClear: (item: AgendaItem) => void;
-  /** Called as the calendar opens, to fetch anything that may have changed elsewhere. */
-  onOpen?: () => void;
 };
 
 /** The next 5-minute slot from now, where a past time moves to. */
@@ -113,7 +111,6 @@ export function DateTimePicker({
     if (next) {
       original.current = { value, hasTime };
       setDay(value ?? new Date());
-      agenda?.onOpen?.();
     } else onChange(original.current.value, original.current.hasTime);
     setMoving(null);
     setOpen(next);

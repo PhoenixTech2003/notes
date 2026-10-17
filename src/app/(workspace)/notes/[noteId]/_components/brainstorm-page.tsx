@@ -192,7 +192,7 @@ export function BrainstormPage({ noteId }: { noteId: string }) {
           </div>
 
           <DueAgendaContext
-            value={{ noteId, tasks: agendaTasks, reschedule, todos: todoCalendar.todos, rescheduleTodo: todoCalendar.reschedule, refreshTodos: todoCalendar.refresh }}
+            value={{ noteId, tasks: agendaTasks, reschedule, todos: todoCalendar.todos, rescheduleTodo: todoCalendar.reschedule }}
           >
             <ol className="mt-6 flex flex-col gap-3">
               {cards.map((task) => (
