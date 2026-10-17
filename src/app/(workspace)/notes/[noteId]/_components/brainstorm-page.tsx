@@ -192,13 +192,15 @@ export function BrainstormPage({ noteId }: { noteId: string }) {
                 onKeyDown={(event) => {
                   const title = nextLine.trim();
                   if (event.key !== "Enter" || !title) return;
-                  // Stays on this line, so ideas can be written one after another.
-                  save(addTaskValues(tasks, { title }));
+                  const id = newId("t");
+                  save(addTaskValues(tasks, { title }, id));
                   setNextLine("");
+                  // Enter opens the new card to fill in; Shift+Enter stays on this line for the next idea.
+                  if (!event.shiftKey) setOpen(id, true);
                 }}
               />
               <span aria-hidden className="shrink-0 font-mono text-xs text-muted-foreground/40">
-                ⏎
+                ⏎ open · ⇧⏎ next
               </span>
             </li>
           </ol>
