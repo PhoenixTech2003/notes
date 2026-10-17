@@ -53,6 +53,7 @@ export function BrainstormPage({ noteId }: { noteId: string }) {
   const editable = tasks.filter((task) => !task.transferred);
   const allOpen = editable.length > 0 && editable.every((task) => openIds.has(task.id));
   const unsent = editable.filter((task) => task.title).length;
+  const link = readLink(note.templateValues);
   // Tasks still in every other brainstorming note, for the due-date calendar.
   const otherTasks = useValue(() =>
     Object.values(store.notes$.get())
@@ -64,7 +65,6 @@ export function BrainstormPage({ noteId }: { noteId: string }) {
       ),
   );
   const agendaTasks = [...editable.map((task): NoteTask => ({ noteId, noteTitle: note.title, link, task })), ...otherTasks];
-  const link = readLink(note.templateValues);
   const connection = useQuery(api.global.queries.todoConnection);
   const { connect, connecting } = useConnectTodo();
   const todoCalendar = useTodoCalendar(Boolean(connection));
