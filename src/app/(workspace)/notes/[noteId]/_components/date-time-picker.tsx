@@ -54,7 +54,7 @@ function nextSlot() {
 /**
  * The date and time picker from the Tickets app: a trigger that opens a
  * dialog with a calendar on the left and hour and minute columns on the right
- * (tap grids on narrow screens), plus a typed time for anything off the
+ * (on wider screens; phones type the time), plus a typed time for anything off the
  * 5-minute grid. Cancel, Escape and clicking outside restore the value.
  *
  * `hasTime` lets a value be a day alone, as a To-do app due date can be:
@@ -185,8 +185,9 @@ export function DateTimePicker({
               onSelect={(day) => !moving && day && update({ day })}
               className="mx-auto bg-transparent p-3 [--cell-size:--spacing(10)]"
             />
+            {/* Phones type the time below instead: the tap grids would crowd out the calendar. */}
             {showTime && (
-              <div ref={columns} className="flex flex-col border-t sm:h-[22.5rem] sm:flex-row sm:border-t-0 sm:border-l">
+              <div ref={columns} className="hidden sm:flex sm:h-[22.5rem] sm:flex-row sm:border-l">
                 <TimeColumn label="Hour" options={HOURS} selected={timed ? value.getHours() : undefined} disabled={pastHour} onSelect={(hours) => update({ hours })} />
                 <TimeColumn
                   label="Minute"
