@@ -10,5 +10,7 @@ http.route({ path: "/todo/tasks", method: "POST", handler: todo.tasks });
 http.route({ path: "/todo/transferred", method: "POST", handler: todo.transferred });
 http.route({ path: "/todo/completed", method: "POST", handler: todo.completed });
 http.route({ path: "/todo/disconnect", method: "POST", handler: todo.disconnect });
+http.route({ path: "/todo/calendar", method: "POST", handler: todo.calendar });
+http.route({ path: "/todo/reschedule", method: "POST", handler: todo.reschedule });
 
 export default http;

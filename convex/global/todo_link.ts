@@ -134,6 +134,55 @@ export const noteTasksFor = internalQuery({
   },
 });
 
+/** Open brainstorming tasks due from one day to another, for To-do's calendar. */
+export const noteCalendarFor = internalQuery({
+  args: { ownerId: v.string(), from: v.string(), to: v.string() },
+  handler: async (ctx, { ownerId, from, to }) => {
+    const notes = await ctx.db.query("notes")
+      .withIndex("by_ownerId_and_templateKey", q => q.eq("ownerId", ownerId).eq("templateKey", BRAINSTORMING))
+      .take(500);
+    const result = [];
+    for (const note of notes) {
+      if (note.deleted) continue;
+      const folder = await ctx.db.get("folders", note.folderId);
+      if (!folder || folder.deleting) continue;
+      const values = note.templateValues ?? {};
+      for (const task of openTasks(values))
+        if (task.dueDate >= from && task.dueDate <= to && values[`${task.entryId}:completed`] !== DONE)
+          result.push({ noteId: note._id, noteTitle: note.title, entryId: task.entryId, title: task.title, dueDate: task.dueDate, dueTime: task.dueTime });
+    }
+    return result;
+  },
+});
+
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const TIME = /^\d{2}:\d{2}$/;
+const wallClock = (date: string, time: string) => Date.parse(`${date}T${time || "00:00"}Z`);
+
+/** Moves a task still in its note to another day from To-do's calendar, or takes it off. */
+export const rescheduleEntry = internalMutation({
+  args: { ownerId: v.string(), noteId: v.string(), entryId: v.string(), dueDate: v.string(), dueTime: v.string() },
+  returns: v.null(),
+  handler: async (ctx, { ownerId, noteId, entryId, dueDate, dueTime }) => {
+    if ((dueDate && !DATE.test(dueDate)) || (dueTime && !TIME.test(dueTime)))
+      throw new ConvexError("Send the day as YYYY-MM-DD and the time as HH:mm");
+    const note = await brainstormNote(ctx, ownerId, noteId);
+    const values = note?.templateValues ?? {};
+    const task = openTasks(values).find(entry => entry.entryId === entryId);
+    if (!note || !task) throw new ConvexError("That task is no longer open in Notes");
+    // Reminders keep their distance from the due date; the day and time are wall-clock.
+    const shift = task.dueDate && dueDate ? wallClock(dueDate, dueTime) - wallClock(task.dueDate, task.dueTime) : 0;
+    await applyValues(ctx, note, {
+      [`${entryId}:dueDate`]: dueDate,
+      [`${entryId}:dueTime`]: dueDate ? dueTime : "",
+      [`${entryId}:reminders`]: task.reminders.length ? JSON.stringify(task.reminders.map(at => at + shift)) : "",
+      // Without a due date there is nothing to repeat from.
+      ...(dueDate ? {} : { [`${entryId}:recurrence`]: "" }),
+    });
+    return null;
+  },
+});
+
 /** The note's open tasks and list, for sending them from the note page. */
 export const noteForTransfer = internalQuery({
   args: { ownerId: v.string(), noteId: v.string() },
