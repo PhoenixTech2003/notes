@@ -60,10 +60,10 @@ export function BrainstormPage({ noteId }: { noteId: string }) {
       .flatMap((other) =>
         readTasks(other.templateValues)
           .filter((task) => !task.transferred && task.dueDate)
-          .map((task): NoteTask => ({ noteId: other.id, noteTitle: other.title, task })),
+          .map((task): NoteTask => ({ noteId: other.id, noteTitle: other.title, link: readLink(other.templateValues), task })),
       ),
   );
-  const agendaTasks = [...editable.map((task): NoteTask => ({ noteId, noteTitle: note.title, task })), ...otherTasks];
+  const agendaTasks = [...editable.map((task): NoteTask => ({ noteId, noteTitle: note.title, link, task })), ...otherTasks];
   const link = readLink(note.templateValues);
   const connection = useQuery(api.global.queries.todoConnection);
   const { connect, connecting } = useConnectTodo();

@@ -28,7 +28,16 @@ const dayFmt = new Intl.DateTimeFormat(undefined, { weekday: "short", day: "nume
 const sameDay = (a: Date, b: Date) => a.toDateString() === b.toDateString();
 
 /** Something else due on the calendar, which can be moved or taken off it. */
-export type AgendaItem = { id: string; title: string; date: Date; hasTime: boolean; /** Where it lives, e.g. "To-do · Errands". */ source?: string };
+export type AgendaItem = {
+  id: string;
+  title: string;
+  date: Date;
+  hasTime: boolean;
+  /** Where it lives and goes, e.g. "High · To-do · Home › Errands". */
+  source?: string;
+  /** Priority ink down the row's edge; none leaves it plain. */
+  accent?: string;
+};
 export type Agenda = {
   items: AgendaItem[];
   onMove: (item: AgendaItem, day: Date) => void;
@@ -256,9 +265,15 @@ function AgendaList({
         {moving ? `Pick a new day for “${moving.title}”.` : `Also due on ${dayFmt.format(day)}`}
       </p>
       {items.length ? (
-        <ul className="flex max-h-40 flex-col overflow-y-auto">
+        // Rows share one height, so four fit before the list scrolls.
+        <ul className="flex max-h-44 flex-col overflow-y-auto">
           {items.map((item) => (
-            <li key={item.id} className="flex items-center gap-2 rounded-md px-1 py-0.5 data-[moving=true]:bg-muted" data-moving={moving?.id === item.id}>
+            <li
+              key={item.id}
+              className="relative flex h-11 shrink-0 items-center gap-2 rounded-md pr-1 pl-2.5 data-[moving=true]:bg-muted"
+              data-moving={moving?.id === item.id}
+            >
+              {item.accent && <span aria-hidden className="absolute inset-y-1.5 left-0 w-[3px] rounded-full" style={{ background: item.accent }} />}
               <span className="flex min-w-0 flex-1 flex-col">
                 <span className="truncate text-sm">{item.title}</span>
                 {item.source && <span className="truncate text-xs text-muted-foreground">{item.source}</span>}

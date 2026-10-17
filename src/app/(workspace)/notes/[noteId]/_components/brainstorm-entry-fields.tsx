@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent } from "@/components/ui/collapsible";
 import { Input } from "@/components/ui/input";
 import { Toggle } from "@/components/ui/toggle";
-import type { Priority, Task } from "@/lib/templates/brainstorming";
+import type { Priority, Task, TodoListLink } from "@/lib/templates/brainstorming";
 import type { CalendarTodo } from "@/hooks/use-todo-calendar";
 import {
   describeRecurrence,
@@ -85,8 +85,8 @@ const QUICK_DAYS = [
 type Due = { dueDate: string; dueTime: string };
 const dueAt = ({ dueDate, dueTime }: Due) => parse(`${dueDate} ${dueTime || "00:00"}`, "yyyy-MM-dd HH:mm", new Date());
 
-/** A brainstorming task and the note it is written in. */
-export type NoteTask = { noteId: string; noteTitle: string; task: Task };
+/** A brainstorming task, the note it is written in and the To-do list that note sends to. */
+export type NoteTask = { noteId: string; noteTitle: string; link: TodoListLink | null; task: Task };
 
 /**
  * Every brainstorming note's tasks and the To-do app's, so a due-date
@@ -105,6 +105,11 @@ export const DueAgendaContext = createContext<{
 const TODO = "todo:";
 
 const entryKey = ({ noteId, task }: NoteTask) => `${noteId}:${task.id}`;
+const PRIORITY_LABEL: Record<Priority, string> = { none: "", low: "Low", medium: "Medium", high: "High" };
+/** What an agenda row says under its title: priority, then where it lives, then where it goes. */
+const details = (priority: Priority | undefined, ...parts: string[]) =>
+  [priority && PRIORITY_LABEL[priority], ...parts].filter(Boolean).join(" · ");
+const accent = (priority: Priority | undefined) => (priority && priority !== "none" ? PRIORITY_INK[priority] : undefined);
 
 /** Every note's other dated tasks and the To-do app's, as the due-date calendar lists them. */
 function useDueAgenda(entryId: string | undefined): Agenda | undefined {
@@ -127,14 +132,24 @@ function useDueAgenda(entryId: string | undefined): Agenda | undefined {
           title: entry.task.title || "Untitled task",
           date: dueAt(entry.task),
           hasTime: Boolean(entry.task.dueTime),
-          source: entry.noteId === noteId ? undefined : `Notes · ${entry.noteTitle || "Untitled"}`,
+          source: details(
+            entry.task.priority,
+            entry.noteId === noteId ? "This note" : `Notes · ${entry.noteTitle || "Untitled"}`,
+            entry.link ? `${entry.link.workspaceTitle} › ${entry.link.listTitle}` : "No To-do list yet",
+          ),
+          accent: accent(entry.task.priority),
         })),
       ...todos.map((todo) => ({
         id: TODO + todo.id,
         title: todo.title,
         date: dueAt(todo),
         hasTime: Boolean(todo.dueTime),
-        source: todo.listTitle ? `To-do · ${todo.listTitle}` : "To-do",
+        source: details(
+          todo.priority,
+          "To-do",
+          todo.workspaceTitle && todo.listTitle ? `${todo.workspaceTitle} › ${todo.listTitle}` : todo.listTitle || "Inbox",
+        ),
+        accent: accent(todo.priority),
       })),
     ],
     onMove: (item, day) =>
