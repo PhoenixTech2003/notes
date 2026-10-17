@@ -24,9 +24,8 @@ const dateFmt = new Intl.DateTimeFormat(undefined, { weekday: "short", day: "num
 const timeFmt = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" });
 /** The hour a time starts from when a day was picked without one. */
 const DEFAULT_HOUR = 17;
-const dayFmt = new Intl.DateTimeFormat(undefined, { weekday: "short", day: "numeric" });
-const monthFmt = new Intl.DateTimeFormat(undefined, { month: "long" });
-const sameMonth = (a: Date, b: Date) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth();
+const dayFmt = new Intl.DateTimeFormat(undefined, { weekday: "short", day: "numeric", month: "short" });
+const sameDay = (a: Date, b: Date) => a.toDateString() === b.toDateString();
 
 /** Something else due on the calendar, which can be moved or taken off it. */
 export type AgendaItem = { id: string; title: string; date: Date; hasTime: boolean };
@@ -49,8 +48,8 @@ function nextSlot() {
  * picking a day keeps it that way until an hour or minute is chosen, and
  * `optionalTime` offers "No time" to go back to a day alone. `disablePast`
  * greys out the days, hours and minutes already gone. `agenda` marks the
- * days other things are due, lists the month's, and lets each be moved to
- * another day or taken off the calendar.
+ * days other things are due, lists those on the day clicked, and lets each be
+ * moved to another day or taken off the calendar.
  */
 export function DateTimePicker({
   value,
@@ -78,7 +77,8 @@ export function DateTimePicker({
   className?: string;
 }) {
   const [open, setOpen] = useState(false);
-  const [month, setMonth] = useState(() => value ?? new Date());
+  // The day whose agenda is listed: the last one clicked.
+  const [day, setDay] = useState(() => value ?? new Date());
   // The agenda item waiting for a new day: the next day clicked moves it.
   const [moving, setMoving] = useState<AgendaItem | null>(null);
   const columns = useRef<HTMLDivElement>(null);
@@ -97,7 +97,7 @@ export function DateTimePicker({
   function onOpenChange(next: boolean) {
     if (next) {
       original.current = { value, hasTime };
-      setMonth(value ?? new Date());
+      setDay(value ?? new Date());
     } else onChange(original.current.value, original.current.hasTime);
     setMoving(null);
     setOpen(next);
@@ -152,17 +152,18 @@ export function DateTimePicker({
           <Calendar
             mode="single"
             selected={value}
-            month={month}
-            onMonthChange={setMonth}
+            defaultMonth={value}
             disabled={disablePast ? { before: today } : undefined}
             captionLayout="dropdown"
             modifiers={{ due: agenda?.items.map((item) => item.date) ?? [] }}
             modifiersClassNames={{
               due: "after:pointer-events-none after:absolute after:bottom-1 after:left-1/2 after:size-1 after:-translate-x-1/2 after:rounded-full after:bg-primary",
             }}
-            onDayClick={(day, modifiers) => {
-              if (!moving || modifiers.disabled) return;
-              agenda?.onMove(moving.id, day);
+            onDayClick={(clicked, modifiers) => {
+              if (modifiers.disabled) return;
+              setDay(clicked);
+              if (!moving) return;
+              agenda?.onMove(moving.id, clicked);
               setMoving(null);
             }}
             onSelect={(day) => !moving && day && update({ day })}
@@ -184,8 +185,8 @@ export function DateTimePicker({
         </div>
         {agenda && (
           <AgendaList
-            items={agenda.items.filter((item) => sameMonth(item.date, month)).sort((a, b) => a.date.getTime() - b.date.getTime())}
-            month={month}
+            items={agenda.items.filter((item) => sameDay(item.date, day)).sort((a, b) => a.date.getTime() - b.date.getTime())}
+            day={day}
             moving={moving}
             onMove={setMoving}
             onClear={(item) => {
@@ -228,16 +229,16 @@ export function DateTimePicker({
   );
 }
 
-/** What else is due in the month on show, each movable to another day or off the calendar. */
+/** What else is due on the day clicked, each movable to another day or off the calendar. */
 function AgendaList({
   items,
-  month,
+  day,
   moving,
   onMove,
   onClear,
 }: {
   items: AgendaItem[];
-  month: Date;
+  day: Date;
   moving: AgendaItem | null;
   onMove: (item: AgendaItem | null) => void;
   onClear: (item: AgendaItem) => void;
@@ -245,13 +246,12 @@ function AgendaList({
   return (
     <section className="border-t px-3 py-2">
       <p role="status" className="px-1 pb-1 text-xs text-muted-foreground">
-        {moving ? `Pick a new day for “${moving.title}”.` : `Also due in ${monthFmt.format(month)}`}
+        {moving ? `Pick a new day for “${moving.title}”.` : `Also due on ${dayFmt.format(day)}`}
       </p>
       {items.length ? (
         <ul className="flex max-h-40 flex-col overflow-y-auto">
           {items.map((item) => (
             <li key={item.id} className="flex items-center gap-2 rounded-md px-1 py-0.5 data-[moving=true]:bg-muted" data-moving={moving?.id === item.id}>
-              <span className="w-14 shrink-0 font-mono text-xs text-muted-foreground tabular-nums">{dayFmt.format(item.date)}</span>
               <span className="min-w-0 flex-1 truncate text-sm">{item.title}</span>
               {item.hasTime && <span className="shrink-0 font-mono text-xs text-muted-foreground tabular-nums">{timeFmt.format(item.date)}</span>}
               <Button
@@ -271,7 +271,7 @@ function AgendaList({
           ))}
         </ul>
       ) : (
-        <p className="px-1 pb-1 text-sm text-muted-foreground/70">Nothing else is due this month.</p>
+        <p className="px-1 pb-1 text-sm text-muted-foreground/70">Nothing else is due that day.</p>
       )}
     </section>
   );
