@@ -159,12 +159,13 @@ export function DateTimePicker({
         <CalendarClockIcon data-icon="inline-start" />
         <span className="truncate">{label ?? placeholder}</span>
       </DialogTrigger>
-      <DialogContent className="max-h-[calc(100svh-2rem)] w-auto max-w-[calc(100%-2rem)] gap-0 overflow-y-auto p-0 sm:max-w-fit">
-        <DialogHeader className="border-b px-5 pt-5 pb-4">
+      {/* A column where only the agenda gives way, so the dialog stays still and the agenda scrolls. */}
+      <DialogContent className="flex max-h-[calc(100svh-2rem)] w-auto max-w-[calc(100%-2rem)] flex-col gap-0 overflow-y-auto p-0 sm:max-w-fit">
+        <DialogHeader className="shrink-0 border-b px-5 pt-5 pb-4">
           <DialogTitle className="text-lg font-semibold">{title}</DialogTitle>
           <DialogDescription>{label ?? (showTime ? "Choose a day, then a time." : "Choose a day.")}</DialogDescription>
         </DialogHeader>
-        <div className="flex flex-col sm:flex-row">
+        <div className="flex shrink-0 flex-col sm:flex-row">
           <Calendar
             mode="single"
             selected={value}
@@ -211,7 +212,7 @@ export function DateTimePicker({
             }}
           />
         )}
-        <div className="flex flex-wrap items-start justify-between gap-3 border-t p-3">
+        <div className="flex shrink-0 flex-wrap items-start justify-between gap-3 border-t p-3">
           {showTime && (
             <TimeInput
               key={timed ? `${value.getHours()}:${value.getMinutes()}` : "empty"}
@@ -260,13 +261,14 @@ function AgendaList({
   onClear: (item: AgendaItem) => void;
 }) {
   return (
-    <section className="border-t px-3 py-2">
-      <p role="status" className="px-1 pb-1 text-xs text-muted-foreground">
+    // No width of its own (w-0), so long titles truncate at the calendar's width instead of widening the dialog.
+    <section className="flex min-h-24 w-0 min-w-full shrink flex-col border-t px-3 py-2">
+      <p role="status" className="shrink-0 truncate px-1 pb-1 text-xs text-muted-foreground">
         {moving ? `Pick a new day for “${moving.title}”.` : `Also due on ${dayFmt.format(day)}`}
       </p>
       {items.length ? (
         // Rows share one height, so four fit before the list scrolls.
-        <ul className="flex max-h-44 flex-col overflow-y-auto">
+        <ul className="flex max-h-44 min-h-0 flex-1 flex-col overflow-y-auto">
           {items.map((item) => (
             <li
               key={item.id}
