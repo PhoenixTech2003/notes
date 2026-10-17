@@ -159,59 +159,62 @@ export function DateTimePicker({
         <CalendarClockIcon data-icon="inline-start" />
         <span className="truncate">{label ?? placeholder}</span>
       </DialogTrigger>
-      {/* A column where only the agenda gives way, so the dialog stays still and the agenda scrolls. */}
-      <DialogContent className="flex max-h-[calc(100svh-2rem)] w-auto max-w-[calc(100%-2rem)] flex-col gap-0 overflow-y-auto p-0 sm:max-w-fit">
+      {/* The dialog never scrolls: the header and the time and buttons stay put, the agenda gives way first. */}
+      <DialogContent className="flex max-h-[calc(100svh-2rem)] w-auto max-w-[calc(100%-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-fit">
         <DialogHeader className="shrink-0 border-b px-5 pt-5 pb-4">
           <DialogTitle className="text-lg font-semibold">{title}</DialogTitle>
           <DialogDescription>{label ?? (showTime ? "Choose a day, then a time." : "Choose a day.")}</DialogDescription>
         </DialogHeader>
-        <div className="flex shrink-0 flex-col sm:flex-row">
-          <Calendar
-            mode="single"
-            selected={value}
-            defaultMonth={value}
-            disabled={disablePast ? { before: today } : undefined}
-            captionLayout="dropdown"
-            modifiers={{ due: agenda?.items.map((item) => item.date) ?? [] }}
-            modifiersClassNames={{
-              due: "after:pointer-events-none after:absolute after:bottom-1 after:left-1/2 after:size-1 after:-translate-x-1/2 after:rounded-full after:bg-primary",
-            }}
-            onDayClick={(clicked, modifiers) => {
-              if (modifiers.disabled) return;
-              setDay(clicked);
-              if (!moving) return;
-              agenda?.onMove(moving, clicked);
-              setMoving(null);
-            }}
-            onSelect={(day) => !moving && day && update({ day })}
-            className="mx-auto bg-transparent p-3 [--cell-size:--spacing(10)]"
-          />
-          {showTime && (
-            <div ref={columns} className="flex flex-col border-t sm:h-[22.5rem] sm:flex-row sm:border-t-0 sm:border-l">
-              <TimeColumn label="Hour" options={HOURS} selected={timed ? value.getHours() : undefined} disabled={pastHour} onSelect={(hours) => update({ hours })} />
-              <TimeColumn
-                label="Minute"
-                options={MINUTES}
-                selected={timed ? value.getMinutes() : undefined}
-                disabled={pastMinute}
-                onSelect={(minutes) => update({ minutes })}
-                className="border-t sm:border-t-0 sm:border-l"
-              />
-            </div>
+        {/* Scrolls, without a bar, only on screens too short for the calendar itself. */}
+        <div className="no-scrollbar flex min-h-0 flex-1 flex-col overflow-y-auto">
+          <div className="flex shrink-0 flex-col sm:flex-row">
+            <Calendar
+              mode="single"
+              selected={value}
+              defaultMonth={value}
+              disabled={disablePast ? { before: today } : undefined}
+              captionLayout="dropdown"
+              modifiers={{ due: agenda?.items.map((item) => item.date) ?? [] }}
+              modifiersClassNames={{
+                due: "after:pointer-events-none after:absolute after:bottom-1 after:left-1/2 after:size-1 after:-translate-x-1/2 after:rounded-full after:bg-primary",
+              }}
+              onDayClick={(clicked, modifiers) => {
+                if (modifiers.disabled) return;
+                setDay(clicked);
+                if (!moving) return;
+                agenda?.onMove(moving, clicked);
+                setMoving(null);
+              }}
+              onSelect={(day) => !moving && day && update({ day })}
+              className="mx-auto bg-transparent p-3 [--cell-size:--spacing(10)]"
+            />
+            {showTime && (
+              <div ref={columns} className="flex flex-col border-t sm:h-[22.5rem] sm:flex-row sm:border-t-0 sm:border-l">
+                <TimeColumn label="Hour" options={HOURS} selected={timed ? value.getHours() : undefined} disabled={pastHour} onSelect={(hours) => update({ hours })} />
+                <TimeColumn
+                  label="Minute"
+                  options={MINUTES}
+                  selected={timed ? value.getMinutes() : undefined}
+                  disabled={pastMinute}
+                  onSelect={(minutes) => update({ minutes })}
+                  className="border-t sm:border-t-0 sm:border-l"
+                />
+              </div>
+            )}
+          </div>
+          {agenda && (
+            <AgendaList
+              items={agenda.items.filter((item) => sameDay(item.date, day)).sort((a, b) => a.date.getTime() - b.date.getTime())}
+              day={day}
+              moving={moving}
+              onMove={setMoving}
+              onClear={(item) => {
+                agenda.onClear(item);
+                if (moving?.id === item.id) setMoving(null);
+              }}
+            />
           )}
         </div>
-        {agenda && (
-          <AgendaList
-            items={agenda.items.filter((item) => sameDay(item.date, day)).sort((a, b) => a.date.getTime() - b.date.getTime())}
-            day={day}
-            moving={moving}
-            onMove={setMoving}
-            onClear={(item) => {
-              agenda.onClear(item);
-              if (moving?.id === item.id) setMoving(null);
-            }}
-          />
-        )}
         <div className="flex shrink-0 flex-wrap items-start justify-between gap-3 border-t p-3">
           {showTime && (
             <TimeInput
