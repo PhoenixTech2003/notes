@@ -1,4 +1,4 @@
-import { v, ConvexError } from "convex/values";
+import { v, ConvexError, type Infer } from "convex/values";
 import { action } from "../_generated/server";
 import { internal } from "../_generated/api";
 import { authComponent } from "../auth";
@@ -69,5 +69,31 @@ export const sendToTodo = action({
       ownerId: user._id, noteId: note.noteId, items: body.transferred, ...(args.link ? { link: args.link } : {}),
     });
     return body.transferred.length;
+  },
+});
+
+const calendarTodoValidator = v.object({
+  id: v.string(), title: v.string(), dueDate: v.string(), dueTime: v.string(), listTitle: v.string(), recurring: v.boolean(),
+});
+
+/** Open To-do todos due from one day to another, for the due-date calendar. */
+export const todoCalendar = action({
+  args: { from: v.string(), to: v.string() },
+  returns: v.array(calendarTodoValidator),
+  handler: async (ctx, args) => {
+    const user = await authComponent.getAuthUser(ctx);
+    const body = await callTodo(ctx, user._id, "/notes/calendar", args) as { todos: Infer<typeof calendarTodoValidator>[] };
+    return body.todos;
+  },
+});
+
+/** Moves a To-do todo to another day, or takes it off the calendar with an empty day. */
+export const rescheduleTodo = action({
+  args: { todoId: v.string(), dueDate: v.string(), dueTime: v.string() },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const user = await authComponent.getAuthUser(ctx);
+    await callTodo(ctx, user._id, "/notes/reschedule", args);
+    return null;
   },
 });

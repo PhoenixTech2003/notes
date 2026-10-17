@@ -28,8 +28,14 @@ const dayFmt = new Intl.DateTimeFormat(undefined, { weekday: "short", day: "nume
 const sameDay = (a: Date, b: Date) => a.toDateString() === b.toDateString();
 
 /** Something else due on the calendar, which can be moved or taken off it. */
-export type AgendaItem = { id: string; title: string; date: Date; hasTime: boolean };
-export type Agenda = { items: AgendaItem[]; onMove: (id: string, day: Date) => void; onClear: (id: string) => void };
+export type AgendaItem = { id: string; title: string; date: Date; hasTime: boolean; /** Where it lives, e.g. "To-do · Errands". */ source?: string };
+export type Agenda = {
+  items: AgendaItem[];
+  onMove: (item: AgendaItem, day: Date) => void;
+  onClear: (item: AgendaItem) => void;
+  /** Called as the calendar opens, to fetch anything that may have changed elsewhere. */
+  onOpen?: () => void;
+};
 
 /** The next 5-minute slot from now, where a past time moves to. */
 function nextSlot() {
@@ -98,6 +104,7 @@ export function DateTimePicker({
     if (next) {
       original.current = { value, hasTime };
       setDay(value ?? new Date());
+      agenda?.onOpen?.();
     } else onChange(original.current.value, original.current.hasTime);
     setMoving(null);
     setOpen(next);
@@ -163,7 +170,7 @@ export function DateTimePicker({
               if (modifiers.disabled) return;
               setDay(clicked);
               if (!moving) return;
-              agenda?.onMove(moving.id, clicked);
+              agenda?.onMove(moving, clicked);
               setMoving(null);
             }}
             onSelect={(day) => !moving && day && update({ day })}
@@ -190,7 +197,7 @@ export function DateTimePicker({
             moving={moving}
             onMove={setMoving}
             onClear={(item) => {
-              agenda.onClear(item.id);
+              agenda.onClear(item);
               if (moving?.id === item.id) setMoving(null);
             }}
           />
@@ -252,7 +259,10 @@ function AgendaList({
         <ul className="flex max-h-40 flex-col overflow-y-auto">
           {items.map((item) => (
             <li key={item.id} className="flex items-center gap-2 rounded-md px-1 py-0.5 data-[moving=true]:bg-muted" data-moving={moving?.id === item.id}>
-              <span className="min-w-0 flex-1 truncate text-sm">{item.title}</span>
+              <span className="flex min-w-0 flex-1 flex-col">
+                <span className="truncate text-sm">{item.title}</span>
+                {item.source && <span className="truncate text-xs text-muted-foreground">{item.source}</span>}
+              </span>
               {item.hasTime && <span className="shrink-0 font-mono text-xs text-muted-foreground tabular-nums">{timeFmt.format(item.date)}</span>}
               <Button
                 type="button"

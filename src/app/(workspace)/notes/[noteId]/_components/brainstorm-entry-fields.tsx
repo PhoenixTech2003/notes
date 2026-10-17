@@ -8,6 +8,7 @@ import { Collapsible, CollapsibleContent } from "@/components/ui/collapsible";
 import { Input } from "@/components/ui/input";
 import { Toggle } from "@/components/ui/toggle";
 import type { Priority, Task } from "@/lib/templates/brainstorming";
+import type { CalendarTodo } from "@/hooks/use-todo-calendar";
 import {
   describeRecurrence,
   RECURRENCE_PRESETS,
@@ -84,30 +85,50 @@ const QUICK_DAYS = [
 type Due = { dueDate: string; dueTime: string };
 const dueAt = ({ dueDate, dueTime }: Due) => parse(`${dueDate} ${dueTime || "00:00"}`, "yyyy-MM-dd HH:mm", new Date());
 
-/** The note's tasks, so a due-date calendar can show and move what else is due. */
-export const DueAgendaContext = createContext<{ tasks: Task[]; reschedule: (task: Task, due: Due) => void } | null>(null);
+/** The note's tasks and the To-do app's, so a due-date calendar can show and move what else is due. */
+export const DueAgendaContext = createContext<{
+  tasks: Task[];
+  reschedule: (task: Task, due: Due) => void;
+  todos: CalendarTodo[];
+  rescheduleTodo: (todo: CalendarTodo, due: Due) => void;
+  refreshTodos: () => void;
+} | null>(null);
 
-/** The note's other dated tasks, as the due-date calendar lists them. */
+const TODO = "todo:";
+
+/** The note's other dated tasks and the To-do app's, as the due-date calendar lists them. */
 function useDueAgenda(entryId: string | undefined): Agenda | undefined {
   const context = use(DueAgendaContext);
   if (!context) return undefined;
-  const { tasks, reschedule } = context;
-  const find = (id: string) => tasks.find((task) => task.id === id);
+  const { tasks, reschedule, todos, rescheduleTodo, refreshTodos } = context;
+  // Moving or clearing reaches the note task or To-do todo the item stands for.
+  function apply(id: string, due: (entry: Due) => Due) {
+    const todo = id.startsWith(TODO) && todos.find((entry) => TODO + entry.id === id);
+    if (todo) return rescheduleTodo(todo, due(todo));
+    const task = tasks.find((entry) => entry.id === id);
+    if (task) reschedule(task, due(task));
+  }
   return {
-    items: tasks
-      .filter((task) => task.dueDate && task.id !== entryId)
-      .map((task) => ({ id: task.id, title: task.title || "Untitled task", date: dueAt(task), hasTime: Boolean(task.dueTime) })),
-    onMove: (id, day) => {
-      const task = find(id);
-      if (!task) return;
-      const due = { dueDate: dateKey(day), dueTime: task.dueTime };
-      // A time already gone on the new day falls away, leaving the day.
-      reschedule(task, due.dueTime && dueAt(due) < new Date() ? { ...due, dueTime: "" } : due);
-    },
-    onClear: (id) => {
-      const task = find(id);
-      if (task) reschedule(task, { dueDate: "", dueTime: "" });
-    },
+    items: [
+      ...tasks
+        .filter((task) => task.dueDate && task.id !== entryId)
+        .map((task) => ({ id: task.id, title: task.title || "Untitled task", date: dueAt(task), hasTime: Boolean(task.dueTime) })),
+      ...todos.map((todo) => ({
+        id: TODO + todo.id,
+        title: todo.title,
+        date: dueAt(todo),
+        hasTime: Boolean(todo.dueTime),
+        source: todo.listTitle ? `To-do · ${todo.listTitle}` : "To-do",
+      })),
+    ],
+    onMove: (item, day) =>
+      apply(item.id, (entry) => {
+        const due = { dueDate: dateKey(day), dueTime: entry.dueTime };
+        // A time already gone on the new day falls away, leaving the day.
+        return due.dueTime && dueAt(due) < new Date() ? { ...due, dueTime: "" } : due;
+      }),
+    onClear: (item) => apply(item.id, () => ({ dueDate: "", dueTime: "" })),
+    onOpen: refreshTodos,
   };
 }
 

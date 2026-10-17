@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "@/components/ui/toast";
 import { useConnectTodo } from "@/hooks/use-connect-todo";
+import { useTodoCalendar } from "@/hooks/use-todo-calendar";
 import { errorMessage } from "@/lib/error-message";
 import {
   addSubtaskValues,
@@ -54,6 +55,7 @@ export function BrainstormPage({ noteId }: { noteId: string }) {
   const link = readLink(note.templateValues);
   const connection = useQuery(api.global.queries.todoConnection);
   const { connect, connecting } = useConnectTodo();
+  const todoCalendar = useTodoCalendar(Boolean(connection));
   const send = useAction(api.note.actions.sendToTodo);
   const [sending, setSending] = useState(false);
   const [nextLine, setNextLine] = useState("");
@@ -173,7 +175,9 @@ export function BrainstormPage({ noteId }: { noteId: string }) {
             )}
           </div>
 
-          <DueAgendaContext value={{ tasks: editable, reschedule }}>
+          <DueAgendaContext
+            value={{ tasks: editable, reschedule, todos: todoCalendar.todos, rescheduleTodo: todoCalendar.reschedule, refreshTodos: todoCalendar.refresh }}
+          >
             <ol className="mt-6 flex flex-col gap-3">
               {cards.map((task) => (
                 <BrainstormEntry
