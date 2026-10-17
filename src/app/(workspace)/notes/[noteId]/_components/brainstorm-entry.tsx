@@ -132,6 +132,7 @@ export function BrainstormEntry({
       {open && (
         <div className="flex flex-col pr-4 pb-3">
           <DueBand
+            entryId={task.id}
             dueDate={task.dueDate}
             dueTime={task.dueTime}
             // Without a due date there is nothing to repeat from.

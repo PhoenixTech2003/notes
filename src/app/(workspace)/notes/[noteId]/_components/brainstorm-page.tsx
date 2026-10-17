@@ -28,6 +28,7 @@ import { WorkspaceHeader } from "../../../../_components/workspace-header";
 import { useWorkspace } from "../../../../_components/workspace-provider";
 import { api } from "../../../../../../convex/_generated/api";
 import { BrainstormEntry } from "./brainstorm-entry";
+import { DueAgendaContext } from "./brainstorm-entry-fields";
 import { TodoDestination } from "./todo-destination";
 
 /**
@@ -71,6 +72,11 @@ export function BrainstormPage({ noteId }: { noteId: string }) {
       else next.delete(id);
       return next;
     });
+  }
+
+  function reschedule(task: Task, due: { dueDate: string; dueTime: string }) {
+    // Without a due date there is nothing to repeat from.
+    save(entryValues(task.id, followDue(task, due.dueDate ? due : { ...due, recurrence: undefined })));
   }
 
   function rename(title: string) {
@@ -167,43 +173,45 @@ export function BrainstormPage({ noteId }: { noteId: string }) {
             )}
           </div>
 
-          <ol className="mt-6 flex flex-col gap-3">
-            {cards.map((task) => (
-              <BrainstormEntry
-                key={task.id}
-                task={task}
-                open={openIds.has(task.id)}
-                onOpenChange={(open) => setOpen(task.id, open)}
-                onChange={(changes) => save(entryValues(task.id, followDue(task, changes)))}
-                onRemove={() => tasks.length && save(removeTaskValues(tasks, task))}
-                onAddSubtask={(changes) => save(addSubtaskValues(task, changes))}
-                onUpdateSubtask={(subtask, changes) => save(entryValues(subtask.id, changes))}
-                onRemoveSubtask={(subtask) => save(removeSubtaskValues(task, subtask))}
-              />
-            ))}
-            <li className="flex items-center gap-3 rounded-xl border border-dashed border-border py-3 pr-4 pl-4 transition-colors focus-within:border-ring/60 focus-within:bg-card">
-              <Input
-                value={nextLine}
-                aria-label="New task"
-                placeholder="Write the next idea"
-                autoComplete="off"
-                className="h-auto flex-1 rounded-none border-0 bg-transparent p-0 font-serif text-lg shadow-none placeholder:text-muted-foreground/50 focus-visible:ring-0 md:text-lg dark:bg-transparent"
-                onChange={(event) => setNextLine(event.target.value)}
-                onKeyDown={(event) => {
-                  const title = nextLine.trim();
-                  if (event.key !== "Enter" || !title) return;
-                  const id = newId("t");
-                  save(addTaskValues(tasks, { title }, id));
-                  setNextLine("");
-                  // Enter opens the new card to fill in; Shift+Enter stays on this line for the next idea.
-                  if (!event.shiftKey) setOpen(id, true);
-                }}
-              />
-              <span aria-hidden className="shrink-0 font-mono text-xs text-muted-foreground/40">
-                ⏎ open · ⇧⏎ next
-              </span>
-            </li>
-          </ol>
+          <DueAgendaContext value={{ tasks: editable, reschedule }}>
+            <ol className="mt-6 flex flex-col gap-3">
+              {cards.map((task) => (
+                <BrainstormEntry
+                  key={task.id}
+                  task={task}
+                  open={openIds.has(task.id)}
+                  onOpenChange={(open) => setOpen(task.id, open)}
+                  onChange={(changes) => save(entryValues(task.id, followDue(task, changes)))}
+                  onRemove={() => tasks.length && save(removeTaskValues(tasks, task))}
+                  onAddSubtask={(changes) => save(addSubtaskValues(task, changes))}
+                  onUpdateSubtask={(subtask, changes) => save(entryValues(subtask.id, changes))}
+                  onRemoveSubtask={(subtask) => save(removeSubtaskValues(task, subtask))}
+                />
+              ))}
+              <li className="flex items-center gap-3 rounded-xl border border-dashed border-border py-3 pr-4 pl-4 transition-colors focus-within:border-ring/60 focus-within:bg-card">
+                <Input
+                  value={nextLine}
+                  aria-label="New task"
+                  placeholder="Write the next idea"
+                  autoComplete="off"
+                  className="h-auto flex-1 rounded-none border-0 bg-transparent p-0 font-serif text-lg shadow-none placeholder:text-muted-foreground/50 focus-visible:ring-0 md:text-lg dark:bg-transparent"
+                  onChange={(event) => setNextLine(event.target.value)}
+                  onKeyDown={(event) => {
+                    const title = nextLine.trim();
+                    if (event.key !== "Enter" || !title) return;
+                    const id = newId("t");
+                    save(addTaskValues(tasks, { title }, id));
+                    setNextLine("");
+                    // Enter opens the new card to fill in; Shift+Enter stays on this line for the next idea.
+                    if (!event.shiftKey) setOpen(id, true);
+                  }}
+                />
+                <span aria-hidden className="shrink-0 font-mono text-xs text-muted-foreground/40">
+                  ⏎ open · ⇧⏎ next
+                </span>
+              </li>
+            </ol>
+          </DueAgendaContext>
         </div>
       </div>
     </>

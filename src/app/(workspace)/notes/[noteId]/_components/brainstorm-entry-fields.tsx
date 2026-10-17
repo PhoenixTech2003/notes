@@ -1,13 +1,13 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { createContext, use, useState, type ReactNode } from "react";
 import { addDays, addHours, format, parse, startOfDay, startOfHour } from "date-fns";
 import { BellIcon, XIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent } from "@/components/ui/collapsible";
 import { Input } from "@/components/ui/input";
 import { Toggle } from "@/components/ui/toggle";
-import type { Priority } from "@/lib/templates/brainstorming";
+import type { Priority, Task } from "@/lib/templates/brainstorming";
 import {
   describeRecurrence,
   RECURRENCE_PRESETS,
@@ -16,7 +16,7 @@ import {
   type RecurrenceFreq,
   type RecurrenceRule,
 } from "@/lib/todo/recurrence";
-import { DateTimePicker } from "./date-time-picker";
+import { DateTimePicker, type Agenda } from "./date-time-picker";
 import { describeReminder, MAX_REMINDERS, reminderOffsets, resolveReminders, type ReminderChoice } from "@/lib/todo/reminders";
 
 /**
@@ -81,17 +81,51 @@ const QUICK_DAYS = [
   { label: "Next week", days: 7 },
 ];
 
+type Due = { dueDate: string; dueTime: string };
+const dueAt = ({ dueDate, dueTime }: Due) => parse(`${dueDate} ${dueTime || "00:00"}`, "yyyy-MM-dd HH:mm", new Date());
+
+/** The note's tasks, so a due-date calendar can show and move what else is due. */
+export const DueAgendaContext = createContext<{ tasks: Task[]; reschedule: (task: Task, due: Due) => void } | null>(null);
+
+/** The note's other dated tasks, as the due-date calendar lists them. */
+function useDueAgenda(entryId: string | undefined): Agenda | undefined {
+  const context = use(DueAgendaContext);
+  if (!context) return undefined;
+  const { tasks, reschedule } = context;
+  const find = (id: string) => tasks.find((task) => task.id === id);
+  return {
+    items: tasks
+      .filter((task) => task.dueDate && task.id !== entryId)
+      .map((task) => ({ id: task.id, title: task.title || "Untitled task", date: dueAt(task), hasTime: Boolean(task.dueTime) })),
+    onMove: (id, day) => {
+      const task = find(id);
+      if (!task) return;
+      const due = { dueDate: dateKey(day), dueTime: task.dueTime };
+      // A time already gone on the new day falls away, leaving the day.
+      reschedule(task, due.dueTime && dueAt(due) < new Date() ? { ...due, dueTime: "" } : due);
+    },
+    onClear: (id) => {
+      const task = find(id);
+      if (task) reschedule(task, { dueDate: "", dueTime: "" });
+    },
+  };
+}
+
 /** A due date, with a time only when one is added, as the To-do app asks for it. */
 export function DueBand({
+  entryId,
   dueDate,
   dueTime,
   onChange,
 }: {
+  /** The task this is the due date of, left out of the calendar's agenda. */
+  entryId?: string;
   dueDate: string;
   dueTime: string;
-  onChange: (due: { dueDate: string; dueTime: string }) => void;
+  onChange: (due: Due) => void;
 }) {
   const quickDate = (days: number) => dateKey(addDays(startOfDay(new Date()), days));
+  const agenda = useDueAgenda(entryId);
 
   return (
     <Band label="Due">
@@ -109,10 +143,11 @@ export function DueBand({
         <DateTimePicker
           title="When is it due?"
           placeholder="Pick a date"
-          value={dueDate ? parse(`${dueDate} ${dueTime || "00:00"}`, "yyyy-MM-dd HH:mm", new Date()) : undefined}
+          value={dueDate ? dueAt({ dueDate, dueTime }) : undefined}
           hasTime={Boolean(dueTime)}
           optionalTime
           disablePast
+          agenda={agenda}
           onChange={(value, hasTime) =>
             onChange(value ? { dueDate: dateKey(value), dueTime: hasTime ? format(value, "HH:mm") : "" } : { dueDate: "", dueTime: "" })
           }

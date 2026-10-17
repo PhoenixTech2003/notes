@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import { CalendarClockIcon } from "lucide-react";
+import { CalendarClockIcon, MoveIcon, XIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Calendar } from "@/components/ui/calendar";
 import {
@@ -24,6 +24,14 @@ const dateFmt = new Intl.DateTimeFormat(undefined, { weekday: "short", day: "num
 const timeFmt = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" });
 /** The hour a time starts from when a day was picked without one. */
 const DEFAULT_HOUR = 17;
+const dayFmt = new Intl.DateTimeFormat(undefined, { weekday: "short", day: "numeric" });
+const monthFmt = new Intl.DateTimeFormat(undefined, { month: "long" });
+const sameMonth = (a: Date, b: Date) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth();
+
+/** Something else due on the calendar, which can be moved or taken off it. */
+export type AgendaItem = { id: string; title: string; date: Date; hasTime: boolean };
+export type Agenda = { items: AgendaItem[]; onMove: (id: string, day: Date) => void; onClear: (id: string) => void };
+
 /** The next 5-minute slot from now, where a past time moves to. */
 function nextSlot() {
   const next = new Date();
@@ -40,7 +48,9 @@ function nextSlot() {
  * `hasTime` lets a value be a day alone, as a To-do app due date can be:
  * picking a day keeps it that way until an hour or minute is chosen, and
  * `optionalTime` offers "No time" to go back to a day alone. `disablePast`
- * greys out the days, hours and minutes already gone.
+ * greys out the days, hours and minutes already gone. `agenda` marks the
+ * days other things are due, lists the month's, and lets each be moved to
+ * another day or taken off the calendar.
  */
 export function DateTimePicker({
   value,
@@ -51,6 +61,7 @@ export function DateTimePicker({
   showTime = true,
   optionalTime = false,
   disablePast = false,
+  agenda,
   className,
 }: {
   value: Date | undefined;
@@ -63,9 +74,13 @@ export function DateTimePicker({
   showTime?: boolean;
   optionalTime?: boolean;
   disablePast?: boolean;
+  agenda?: Agenda;
   className?: string;
 }) {
   const [open, setOpen] = useState(false);
+  const [month, setMonth] = useState(() => value ?? new Date());
+  // The agenda item waiting for a new day: the next day clicked moves it.
+  const [moving, setMoving] = useState<AgendaItem | null>(null);
   const columns = useRef<HTMLDivElement>(null);
   // Value when the dialog opened: Cancel, Escape and clicking outside restore it.
   const original = useRef<{ value: Date | undefined; hasTime: boolean }>({ value: undefined, hasTime });
@@ -80,8 +95,11 @@ export function DateTimePicker({
   const label = value ? (timed ? `${dateFmt.format(value)}, ${timeFmt.format(value)}` : dateFmt.format(value)) : undefined;
 
   function onOpenChange(next: boolean) {
-    if (next) original.current = { value, hasTime };
-    else onChange(original.current.value, original.current.hasTime);
+    if (next) {
+      original.current = { value, hasTime };
+      setMonth(value ?? new Date());
+    } else onChange(original.current.value, original.current.hasTime);
+    setMoving(null);
     setOpen(next);
   }
 
@@ -134,10 +152,20 @@ export function DateTimePicker({
           <Calendar
             mode="single"
             selected={value}
-            defaultMonth={value}
+            month={month}
+            onMonthChange={setMonth}
             disabled={disablePast ? { before: today } : undefined}
             captionLayout="dropdown"
-            onSelect={(day) => day && update({ day })}
+            modifiers={{ due: agenda?.items.map((item) => item.date) ?? [] }}
+            modifiersClassNames={{
+              due: "after:pointer-events-none after:absolute after:bottom-1 after:left-1/2 after:size-1 after:-translate-x-1/2 after:rounded-full after:bg-primary",
+            }}
+            onDayClick={(day, modifiers) => {
+              if (!moving || modifiers.disabled) return;
+              agenda?.onMove(moving.id, day);
+              setMoving(null);
+            }}
+            onSelect={(day) => !moving && day && update({ day })}
             className="mx-auto bg-transparent p-3 [--cell-size:--spacing(10)]"
           />
           {showTime && (
@@ -154,6 +182,18 @@ export function DateTimePicker({
             </div>
           )}
         </div>
+        {agenda && (
+          <AgendaList
+            items={agenda.items.filter((item) => sameMonth(item.date, month)).sort((a, b) => a.date.getTime() - b.date.getTime())}
+            month={month}
+            moving={moving}
+            onMove={setMoving}
+            onClear={(item) => {
+              agenda.onClear(item.id);
+              if (moving?.id === item.id) setMoving(null);
+            }}
+          />
+        )}
         <div className="flex flex-wrap items-start justify-between gap-3 border-t p-3">
           {showTime && (
             <TimeInput
@@ -185,6 +225,55 @@ export function DateTimePicker({
         </div>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/** What else is due in the month on show, each movable to another day or off the calendar. */
+function AgendaList({
+  items,
+  month,
+  moving,
+  onMove,
+  onClear,
+}: {
+  items: AgendaItem[];
+  month: Date;
+  moving: AgendaItem | null;
+  onMove: (item: AgendaItem | null) => void;
+  onClear: (item: AgendaItem) => void;
+}) {
+  return (
+    <section className="border-t px-3 py-2">
+      <p role="status" className="px-1 pb-1 text-xs text-muted-foreground">
+        {moving ? `Pick a new day for “${moving.title}”.` : `Also due in ${monthFmt.format(month)}`}
+      </p>
+      {items.length ? (
+        <ul className="flex max-h-40 flex-col overflow-y-auto">
+          {items.map((item) => (
+            <li key={item.id} className="flex items-center gap-2 rounded-md px-1 py-0.5 data-[moving=true]:bg-muted" data-moving={moving?.id === item.id}>
+              <span className="w-14 shrink-0 font-mono text-xs text-muted-foreground tabular-nums">{dayFmt.format(item.date)}</span>
+              <span className="min-w-0 flex-1 truncate text-sm">{item.title}</span>
+              {item.hasTime && <span className="shrink-0 font-mono text-xs text-muted-foreground tabular-nums">{timeFmt.format(item.date)}</span>}
+              <Button
+                type="button"
+                variant={moving?.id === item.id ? "secondary" : "ghost"}
+                size="icon-xs"
+                aria-pressed={moving?.id === item.id}
+                aria-label={`Move “${item.title}” to another day`}
+                onClick={() => onMove(moving?.id === item.id ? null : item)}
+              >
+                <MoveIcon />
+              </Button>
+              <Button type="button" variant="ghost" size="icon-xs" aria-label={`Remove the due date from “${item.title}”`} onClick={() => onClear(item)}>
+                <XIcon />
+              </Button>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="px-1 pb-1 text-sm text-muted-foreground/70">Nothing else is due this month.</p>
+      )}
+    </section>
   );
 }
 
