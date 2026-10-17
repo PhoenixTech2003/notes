@@ -13,6 +13,7 @@ import { useTodoCalendar } from "@/hooks/use-todo-calendar";
 import { errorMessage } from "@/lib/error-message";
 import {
   addSubtaskValues,
+  brainstorming,
   addTaskValues,
   entryValues,
   followDue,
@@ -29,7 +30,7 @@ import { WorkspaceHeader } from "../../../../_components/workspace-header";
 import { useWorkspace } from "../../../../_components/workspace-provider";
 import { api } from "../../../../../../convex/_generated/api";
 import { BrainstormEntry } from "./brainstorm-entry";
-import { DueAgendaContext } from "./brainstorm-entry-fields";
+import { DueAgendaContext, type NoteTask } from "./brainstorm-entry-fields";
 import { TodoDestination } from "./todo-destination";
 
 /**
@@ -52,6 +53,17 @@ export function BrainstormPage({ noteId }: { noteId: string }) {
   const editable = tasks.filter((task) => !task.transferred);
   const allOpen = editable.length > 0 && editable.every((task) => openIds.has(task.id));
   const unsent = editable.filter((task) => task.title).length;
+  // Tasks still in every other brainstorming note, for the due-date calendar.
+  const otherTasks = useValue(() =>
+    Object.values(store.notes$.get())
+      .filter((other) => other.id !== noteId && !other.deleted && other.templateKey === brainstorming.key && store.getTrail(other.folderId).length)
+      .flatMap((other) =>
+        readTasks(other.templateValues)
+          .filter((task) => !task.transferred && task.dueDate)
+          .map((task): NoteTask => ({ noteId: other.id, noteTitle: other.title, task })),
+      ),
+  );
+  const agendaTasks = [...editable.map((task): NoteTask => ({ noteId, noteTitle: note.title, task })), ...otherTasks];
   const link = readLink(note.templateValues);
   const connection = useQuery(api.global.queries.todoConnection);
   const { connect, connecting } = useConnectTodo();
@@ -76,9 +88,13 @@ export function BrainstormPage({ noteId }: { noteId: string }) {
     });
   }
 
-  function reschedule(task: Task, due: { dueDate: string; dueTime: string }) {
+  function reschedule({ noteId: owner, task }: NoteTask, due: { dueDate: string; dueTime: string }) {
     // Without a due date there is nothing to repeat from.
-    save(entryValues(task.id, followDue(task, due.dueDate ? due : { ...due, recurrence: undefined })));
+    const values = entryValues(task.id, followDue(task, due.dueDate ? due : { ...due, recurrence: undefined }));
+    if (owner === noteId) return save(values);
+    updateNoteTemplateValues(owner, values).catch((cause: unknown) =>
+      toast.add({ type: "error", title: "Unable to move this task", description: errorMessage(cause) }),
+    );
   }
 
   function rename(title: string) {
@@ -176,7 +192,7 @@ export function BrainstormPage({ noteId }: { noteId: string }) {
           </div>
 
           <DueAgendaContext
-            value={{ tasks: editable, reschedule, todos: todoCalendar.todos, rescheduleTodo: todoCalendar.reschedule, refreshTodos: todoCalendar.refresh }}
+            value={{ noteId, tasks: agendaTasks, reschedule, todos: todoCalendar.todos, rescheduleTodo: todoCalendar.reschedule, refreshTodos: todoCalendar.refresh }}
           >
             <ol className="mt-6 flex flex-col gap-3">
               {cards.map((task) => (

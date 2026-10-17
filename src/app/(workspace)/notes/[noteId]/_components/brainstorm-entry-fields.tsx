@@ -85,10 +85,18 @@ const QUICK_DAYS = [
 type Due = { dueDate: string; dueTime: string };
 const dueAt = ({ dueDate, dueTime }: Due) => parse(`${dueDate} ${dueTime || "00:00"}`, "yyyy-MM-dd HH:mm", new Date());
 
-/** The note's tasks and the To-do app's, so a due-date calendar can show and move what else is due. */
+/** A brainstorming task and the note it is written in. */
+export type NoteTask = { noteId: string; noteTitle: string; task: Task };
+
+/**
+ * Every brainstorming note's tasks and the To-do app's, so a due-date
+ * calendar can show and move what else is due.
+ */
 export const DueAgendaContext = createContext<{
-  tasks: Task[];
-  reschedule: (task: Task, due: Due) => void;
+  /** The note the calendar is open in; its tasks carry no source label. */
+  noteId: string;
+  tasks: NoteTask[];
+  reschedule: (entry: NoteTask, due: Due) => void;
   todos: CalendarTodo[];
   rescheduleTodo: (todo: CalendarTodo, due: Due) => void;
   refreshTodos: () => void;
@@ -96,23 +104,31 @@ export const DueAgendaContext = createContext<{
 
 const TODO = "todo:";
 
-/** The note's other dated tasks and the To-do app's, as the due-date calendar lists them. */
+const entryKey = ({ noteId, task }: NoteTask) => `${noteId}:${task.id}`;
+
+/** Every note's other dated tasks and the To-do app's, as the due-date calendar lists them. */
 function useDueAgenda(entryId: string | undefined): Agenda | undefined {
   const context = use(DueAgendaContext);
   if (!context) return undefined;
-  const { tasks, reschedule, todos, rescheduleTodo, refreshTodos } = context;
+  const { noteId, tasks, reschedule, todos, rescheduleTodo, refreshTodos } = context;
   // Moving or clearing reaches the note task or To-do todo the item stands for.
   function apply(id: string, due: (entry: Due) => Due) {
     const todo = id.startsWith(TODO) && todos.find((entry) => TODO + entry.id === id);
     if (todo) return rescheduleTodo(todo, due(todo));
-    const task = tasks.find((entry) => entry.id === id);
-    if (task) reschedule(task, due(task));
+    const entry = tasks.find((candidate) => entryKey(candidate) === id);
+    if (entry) reschedule(entry, due(entry.task));
   }
   return {
     items: [
       ...tasks
-        .filter((task) => task.dueDate && task.id !== entryId)
-        .map((task) => ({ id: task.id, title: task.title || "Untitled task", date: dueAt(task), hasTime: Boolean(task.dueTime) })),
+        .filter((entry) => entry.task.dueDate && !(entry.noteId === noteId && entry.task.id === entryId))
+        .map((entry) => ({
+          id: entryKey(entry),
+          title: entry.task.title || "Untitled task",
+          date: dueAt(entry.task),
+          hasTime: Boolean(entry.task.dueTime),
+          source: entry.noteId === noteId ? undefined : `Notes · ${entry.noteTitle || "Untitled"}`,
+        })),
       ...todos.map((todo) => ({
         id: TODO + todo.id,
         title: todo.title,
