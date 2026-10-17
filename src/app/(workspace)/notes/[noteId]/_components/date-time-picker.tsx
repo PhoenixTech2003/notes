@@ -24,6 +24,12 @@ const dateFmt = new Intl.DateTimeFormat(undefined, { weekday: "short", day: "num
 const timeFmt = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" });
 /** The hour a time starts from when a day was picked without one. */
 const DEFAULT_HOUR = 17;
+/** The next 5-minute slot from now, where a past time moves to. */
+function nextSlot() {
+  const next = new Date();
+  next.setMinutes(Math.ceil((next.getMinutes() + 1) / 5) * 5, 0, 0);
+  return next;
+}
 
 /**
  * The date and time picker from the Tickets app: a trigger that opens a
@@ -33,7 +39,8 @@ const DEFAULT_HOUR = 17;
  *
  * `hasTime` lets a value be a day alone, as a To-do app due date can be:
  * picking a day keeps it that way until an hour or minute is chosen, and
- * `optionalTime` offers "No time" to go back to a day alone.
+ * `optionalTime` offers "No time" to go back to a day alone. `disablePast`
+ * greys out the days, hours and minutes already gone.
  */
 export function DateTimePicker({
   value,
@@ -43,6 +50,7 @@ export function DateTimePicker({
   title = "Pick a date and time",
   showTime = true,
   optionalTime = false,
+  disablePast = false,
   className,
 }: {
   value: Date | undefined;
@@ -54,6 +62,7 @@ export function DateTimePicker({
   /** False for a day alone: the dialog shows only the calendar. */
   showTime?: boolean;
   optionalTime?: boolean;
+  disablePast?: boolean;
   className?: string;
 }) {
   const [open, setOpen] = useState(false);
@@ -61,6 +70,13 @@ export function DateTimePicker({
   // Value when the dialog opened: Cancel, Escape and clicking outside restore it.
   const original = useRef<{ value: Date | undefined; hasTime: boolean }>({ value: undefined, hasTime });
   const timed = showTime && hasTime && !!value;
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  // Only today has hours and minutes that are already gone.
+  const onToday = disablePast && value?.toDateString() === now.toDateString();
+  const isPast = (h: number, m: number) => onToday && (h < now.getHours() || (h === now.getHours() && m <= now.getMinutes()));
+  const pastHour = (h: number) => onToday && h < now.getHours();
+  const pastMinute = (m: number) => isPast(timed ? value.getHours() : DEFAULT_HOUR, m);
   const label = value ? (timed ? `${dateFmt.format(value)}, ${timeFmt.format(value)}` : dateFmt.format(value)) : undefined;
 
   function onOpenChange(next: boolean) {
@@ -91,7 +107,7 @@ export function DateTimePicker({
       0,
       0,
     );
-    onChange(next, true);
+    onChange(disablePast && next < new Date() ? nextSlot() : next, true);
   }
 
   return (
@@ -119,17 +135,19 @@ export function DateTimePicker({
             mode="single"
             selected={value}
             defaultMonth={value}
+            disabled={disablePast ? { before: today } : undefined}
             captionLayout="dropdown"
             onSelect={(day) => day && update({ day })}
             className="mx-auto bg-transparent p-3 [--cell-size:--spacing(10)]"
           />
           {showTime && (
             <div ref={columns} className="flex flex-col border-t sm:h-[22.5rem] sm:flex-row sm:border-t-0 sm:border-l">
-              <TimeColumn label="Hour" options={HOURS} selected={timed ? value.getHours() : undefined} onSelect={(hours) => update({ hours })} />
+              <TimeColumn label="Hour" options={HOURS} selected={timed ? value.getHours() : undefined} disabled={pastHour} onSelect={(hours) => update({ hours })} />
               <TimeColumn
                 label="Minute"
                 options={MINUTES}
                 selected={timed ? value.getMinutes() : undefined}
+                disabled={pastMinute}
                 onSelect={(minutes) => update({ minutes })}
                 className="border-t sm:border-t-0 sm:border-l"
               />
@@ -141,6 +159,7 @@ export function DateTimePicker({
             <TimeInput
               key={timed ? `${value.getHours()}:${value.getMinutes()}` : "empty"}
               value={timed ? value : undefined}
+              isPast={isPast}
               onSubmit={(hours, minutes) => update({ hours, minutes })}
             />
           )}
@@ -175,7 +194,15 @@ const digitsOnly = (raw: string) => raw.replace(/\D/g, "").slice(0, 2);
  * Typed time for anything the 5-minute columns don't offer, e.g. 19:07:
  * separate hour and minute inputs with a fixed colon between them.
  */
-function TimeInput({ value, onSubmit }: { value: Date | undefined; onSubmit: (hours: number, minutes: number) => void }) {
+function TimeInput({
+  value,
+  isPast,
+  onSubmit,
+}: {
+  value: Date | undefined;
+  isPast: (hours: number, minutes: number) => boolean;
+  onSubmit: (hours: number, minutes: number) => void;
+}) {
   const [hh, setHh] = useState(value ? pad(value.getHours()) : "");
   const [mm, setMm] = useState(value ? pad(value.getMinutes()) : "");
   const [error, setError] = useState<string | null>(null);
@@ -190,6 +217,7 @@ function TimeInput({ value, onSubmit }: { value: Date | undefined; onSubmit: (ho
     const minutes = Number(m);
     if (hours > 23) return setError("Hours go from 00 to 23.");
     if (minutes > 59) return setError("Minutes go from 00 to 59.");
+    if (isPast(hours, minutes)) return setError("That time has already passed.");
     setError(null);
     onSubmit(hours, minutes);
   }
@@ -266,12 +294,14 @@ function TimeColumn({
   label,
   options,
   selected,
+  disabled,
   onSelect,
   className,
 }: {
   label: string;
   options: number[];
   selected: number | undefined;
+  disabled: (value: number) => boolean;
   onSelect: (value: number) => void;
   className?: string;
 }) {
@@ -292,6 +322,7 @@ function TimeColumn({
                 size="sm"
                 variant={active ? "default" : "ghost"}
                 className="tabular-nums sm:w-12"
+                disabled={disabled(option)}
                 onClick={() => onSelect(option)}
               >
                 {pad(option)}

@@ -112,6 +112,7 @@ export function DueBand({
           value={dueDate ? parse(`${dueDate} ${dueTime || "00:00"}`, "yyyy-MM-dd HH:mm", new Date()) : undefined}
           hasTime={Boolean(dueTime)}
           optionalTime
+          disablePast
           onChange={(value, hasTime) =>
             onChange(value ? { dueDate: dateKey(value), dueTime: hasTime ? format(value, "HH:mm") : "" } : { dueDate: "", dueTime: "" })
           }
