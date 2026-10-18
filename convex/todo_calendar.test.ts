@@ -30,7 +30,7 @@ describe("To-do's calendar", () => {
   test("lists open note tasks due in the range", async () => {
     const { t, noteId } = await setup();
     const tasks = await t.query(internal.global.todo_link.noteCalendarFor, { ownerId: "owner", from: "2099-03-01", to: "2099-03-31" });
-    expect(tasks).toEqual([{ noteId, noteTitle: "Garden", entryId: "t1", title: "Buy seeds", dueDate: "2099-03-04", dueTime: "09:30" }]);
+    expect(tasks).toEqual([{ noteId, noteTitle: "Garden", entryId: "t1", title: "Buy seeds", dueDate: "2099-03-04", dueTime: "09:30", priority: "none" }]);
   });
 
   test("lists a linked note's tasks not yet in To-do for its list, done or not", async () => {

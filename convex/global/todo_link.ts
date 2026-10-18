@@ -153,7 +153,7 @@ export const noteCalendarFor = internalQuery({
       const values = note.templateValues ?? {};
       for (const task of openTasks(values))
         if (task.dueDate >= from && task.dueDate <= to && values[`${task.entryId}:completed`] !== DONE)
-          result.push({ noteId: note._id, noteTitle: note.title, entryId: task.entryId, title: task.title, dueDate: task.dueDate, dueTime: task.dueTime });
+          result.push({ noteId: note._id, noteTitle: note.title, entryId: task.entryId, title: task.title, dueDate: task.dueDate, dueTime: task.dueTime, priority: task.priority });
     }
     // The soonest 500, so a snapshot stays well inside one document.
     return result.sort((a, b) => a.dueDate.localeCompare(b.dueDate)).slice(0, 500);
