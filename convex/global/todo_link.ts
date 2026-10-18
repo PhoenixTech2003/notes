@@ -1,6 +1,6 @@
 import { ConvexError, v, type Infer } from "convex/values";
 import type { Doc } from "../_generated/dataModel";
-import { env, internalMutation, internalQuery, type ActionCtx, type MutationCtx } from "../_generated/server";
+import { env, internalMutation, internalQuery, type ActionCtx, type MutationCtx, type QueryCtx } from "../_generated/server";
 import { internal } from "../_generated/api";
 import { mergeTemplateValues } from "./sync_model";
 import { queueCalendarPush } from "./todo_calendar";
@@ -114,18 +114,26 @@ export const todoToken = internalQuery({
     .withIndex("by_ownerId", q => q.eq("ownerId", ownerId)).unique())?.todoToken ?? null,
 });
 
+/** The owner's brainstorming notes that are neither deleted nor in a folder being deleted. */
+async function brainstormNotes(ctx: QueryCtx, ownerId: string) {
+  const notes = await ctx.db.query("notes")
+    .withIndex("by_ownerId_and_templateKey", q => q.eq("ownerId", ownerId).eq("templateKey", BRAINSTORMING))
+    .take(500);
+  const live = [];
+  for (const note of notes) {
+    if (note.deleted) continue;
+    const folder = await ctx.db.get("folders", note.folderId);
+    if (folder && !folder.deleting) live.push(note);
+  }
+  return live;
+}
+
 /** Every brainstorming note's open tasks, for To-do's evening draft. */
 export const noteTasksFor = internalQuery({
   args: { ownerId: v.string() },
   handler: async (ctx, { ownerId }) => {
-    const notes = await ctx.db.query("notes")
-      .withIndex("by_ownerId_and_templateKey", q => q.eq("ownerId", ownerId).eq("templateKey", BRAINSTORMING))
-      .take(500);
     const result = [];
-    for (const note of notes) {
-      if (note.deleted) continue;
-      const folder = await ctx.db.get("folders", note.folderId);
-      if (!folder || folder.deleting) continue;
+    for (const note of await brainstormNotes(ctx, ownerId)) {
       const values = note.templateValues ?? {};
       const tasks = openTasks(values);
       if (!tasks.length) continue;
@@ -140,14 +148,8 @@ export const noteTasksFor = internalQuery({
 export const noteCalendarFor = internalQuery({
   args: { ownerId: v.string(), from: v.string(), to: v.string() },
   handler: async (ctx, { ownerId, from, to }) => {
-    const notes = await ctx.db.query("notes")
-      .withIndex("by_ownerId_and_templateKey", q => q.eq("ownerId", ownerId).eq("templateKey", BRAINSTORMING))
-      .take(500);
     const result = [];
-    for (const note of notes) {
-      if (note.deleted) continue;
-      const folder = await ctx.db.get("folders", note.folderId);
-      if (!folder || folder.deleting) continue;
+    for (const note of await brainstormNotes(ctx, ownerId)) {
       const values = note.templateValues ?? {};
       for (const task of openTasks(values))
         if (task.dueDate >= from && task.dueDate <= to && values[`${task.entryId}:completed`] !== DONE)
@@ -155,6 +157,27 @@ export const noteCalendarFor = internalQuery({
     }
     // The soonest 500, so a snapshot stays well inside one document.
     return result.sort((a, b) => a.dueDate.localeCompare(b.dueDate)).slice(0, 500);
+  },
+});
+
+/** Tasks not yet in To-do, done or not, from each note that names a To-do list, for that list's page. */
+export const noteListTasksFor = internalQuery({
+  args: { ownerId: v.string() },
+  handler: async (ctx, { ownerId }) => {
+    const result = [];
+    for (const note of await brainstormNotes(ctx, ownerId)) {
+      const values = note.templateValues ?? {};
+      const link = readLink(values);
+      if (!link) continue;
+      for (const task of openTasks(values))
+        result.push({
+          noteId: note._id, noteTitle: note.title, listId: link.listId, entryId: task.entryId, title: task.title,
+          dueDate: task.dueDate, dueTime: task.dueTime, priority: task.priority,
+          completed: values[`${task.entryId}:completed`] === DONE, subtasks: task.subtasks.length,
+        });
+    }
+    // So a snapshot stays well inside one document.
+    return result.slice(0, 500);
   },
 });
 

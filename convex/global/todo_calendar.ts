@@ -43,7 +43,7 @@ export async function queueCalendarPush(ctx: MutationCtx, ownerId: string) {
 
 const MAX_ATTEMPTS = 8;
 
-/** Sends To-do a snapshot of the brainstorming tasks due from last month on. */
+/** Sends To-do a snapshot of the brainstorming tasks due from last month on, and of those its lists show. */
 export const pushCalendar = internalAction({
   args: { ownerId: v.string(), attempt: v.number() },
   returns: v.null(),
@@ -51,8 +51,9 @@ export const pushCalendar = internalAction({
     // Read at each attempt, so a retry never sends a stale snapshot.
     const takenAt = Date.now();
     const tasks = await ctx.runQuery(internal.global.todo_link.noteCalendarFor, { ownerId, from: calendarStart(), to: "9999-12-31" });
+    const listTasks = await ctx.runQuery(internal.global.todo_link.noteListTasksFor, { ownerId });
     try {
-      await callTodo(ctx, ownerId, "/notes/calendar-mirror", { tasks, takenAt });
+      await callTodo(ctx, ownerId, "/notes/calendar-mirror", { tasks, listTasks, takenAt });
     } catch (error) {
       if (attempt + 1 >= MAX_ATTEMPTS) throw error;
       // 30s, 1m, 2m … about two hours in all.

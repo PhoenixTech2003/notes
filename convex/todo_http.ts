@@ -55,13 +55,16 @@ export const completed = httpAction(async (ctx, request) => {
   return json({ ok: true });
 });
 
-/** Open brainstorming tasks due from one day to another, for To-do's calendar. */
+/** Open brainstorming tasks due from one day to another, for To-do's calendar, and those its lists show. */
 export const calendar = httpAction(async (ctx, request) => {
   const ownerId = await ownerOf(ctx, request);
   if (!ownerId) return fail("Not connected", 401);
   const body = await readBody(request);
   if (typeof body?.from !== "string" || typeof body.to !== "string") return fail("Send the first and last day to look at");
-  return json({ tasks: await ctx.runQuery(internal.global.todo_link.noteCalendarFor, { ownerId, from: body.from, to: body.to }) });
+  return json({
+    tasks: await ctx.runQuery(internal.global.todo_link.noteCalendarFor, { ownerId, from: body.from, to: body.to }),
+    listTasks: await ctx.runQuery(internal.global.todo_link.noteListTasksFor, { ownerId }),
+  });
 });
 
 export const reschedule = httpAction(async (ctx, request) => {
