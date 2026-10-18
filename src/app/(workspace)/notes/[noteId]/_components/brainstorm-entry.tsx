@@ -10,6 +10,7 @@ import { describeRecurrence } from "@/lib/todo/recurrence";
 import { reminderChoices, resolveReminders } from "@/lib/todo/reminders";
 import { cn } from "@/lib/utils";
 import { DueBand, PRIORITY_INK, PriorityBand, ReminderBand, RepeatBand } from "./brainstorm-entry-fields";
+import { BrainstormMove, type MoveTarget } from "./brainstorm-move";
 import { BrainstormSubtasks } from "./brainstorm-subtasks";
 
 /**
@@ -26,6 +27,8 @@ export function BrainstormEntry({
   onAddSubtask,
   onUpdateSubtask,
   onRemoveSubtask,
+  moveTargets,
+  onMove,
 }: {
   task: Task;
   open: boolean;
@@ -35,6 +38,9 @@ export function BrainstormEntry({
   onAddSubtask: (changes: SubtaskChanges) => void;
   onUpdateSubtask: (subtask: Subtask, changes: SubtaskChanges) => void;
   onRemoveSubtask: (subtask: Subtask) => void;
+  moveTargets: MoveTarget[];
+  /** Left out while the card is an unsaved draft. */
+  onMove?: (noteId: string) => void;
 }) {
   if (task.transferred) return <TransferredEntry task={task} />;
   const due = dueMark(task.dueDate, task.dueTime);
@@ -156,10 +162,13 @@ export function BrainstormEntry({
           />
 
           <div className="mt-3 flex items-center justify-between gap-2 border-t border-border/70 pt-3">
-            <Button variant="ghost" size="sm" className="text-muted-foreground hover:text-destructive" onClick={onRemove}>
-              <Trash2Icon data-icon="inline-start" />
-              Delete task
-            </Button>
+            <div className="flex flex-wrap items-center gap-1">
+              <Button variant="ghost" size="sm" className="text-muted-foreground hover:text-destructive" onClick={onRemove}>
+                <Trash2Icon data-icon="inline-start" />
+                Delete task
+              </Button>
+              {onMove && <BrainstormMove targets={moveTargets} onMove={onMove} />}
+            </div>
             <Button variant="outline" size="sm" onClick={() => onOpenChange(false)}>
               <Minimize2Icon data-icon="inline-start" />
               Minimize

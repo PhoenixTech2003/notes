@@ -18,6 +18,7 @@ import {
   entryValues,
   followDue,
   linkValues,
+  moveTaskValues,
   newId,
   readLink,
   readTasks,
@@ -30,6 +31,7 @@ import { WorkspaceHeader } from "../../../../_components/workspace-header";
 import { useWorkspace } from "../../../../_components/workspace-provider";
 import { api } from "../../../../../../convex/_generated/api";
 import { BrainstormEntry } from "./brainstorm-entry";
+import type { MoveTarget } from "./brainstorm-move";
 import { DueAgendaContext, type NoteTask } from "./brainstorm-entry-fields";
 import { TodoDestination } from "./todo-destination";
 
@@ -54,15 +56,21 @@ export function BrainstormPage({ noteId }: { noteId: string }) {
   const allOpen = editable.length > 0 && editable.every((task) => openIds.has(task.id));
   const unsent = editable.filter((task) => task.title).length;
   const link = readLink(note.templateValues);
+  const otherNotes = useValue(() =>
+    Object.values(store.notes$.get()).filter(
+      (other) => other.id !== noteId && !other.deleted && other.templateKey === brainstorming.key && store.getTrail(other.folderId).length,
+    ),
+  );
+  const moveTargets = otherNotes.map((other): MoveTarget => ({
+    noteId: other.id,
+    title: other.title,
+    trail: store.getTrail(other.folderId).map((folder) => folder.name).join(" › "),
+  }));
   // Tasks still in every other brainstorming note, for the due-date calendar.
-  const otherTasks = useValue(() =>
-    Object.values(store.notes$.get())
-      .filter((other) => other.id !== noteId && !other.deleted && other.templateKey === brainstorming.key && store.getTrail(other.folderId).length)
-      .flatMap((other) =>
-        readTasks(other.templateValues)
-          .filter((task) => !task.transferred && task.dueDate)
-          .map((task): NoteTask => ({ noteId: other.id, noteTitle: other.title, link: readLink(other.templateValues), task })),
-      ),
+  const otherTasks = otherNotes.flatMap((other) =>
+    readTasks(other.templateValues)
+      .filter((task) => !task.transferred && task.dueDate)
+      .map((task): NoteTask => ({ noteId: other.id, noteTitle: other.title, link: readLink(other.templateValues), task })),
   );
   const agendaTasks = [...editable.map((task): NoteTask => ({ noteId, noteTitle: note.title, link, task })), ...otherTasks];
   const connection = useQuery(api.global.queries.todoConnection);
@@ -95,6 +103,34 @@ export function BrainstormPage({ noteId }: { noteId: string }) {
     updateNoteTemplateValues(owner, values).catch((cause: unknown) =>
       toast.add({ type: "error", title: "Unable to move this task", description: errorMessage(cause) }),
     );
+  }
+
+  /** Moves a task between notes: written to the target first, so a failure never loses it. */
+  async function move(fromId: string, toId: string, taskId: string, index?: number) {
+    const values = (id: string) => store.notes$[id].peek()?.templateValues ?? {};
+    const { from, to } = moveTaskValues(values(fromId), values(toId), taskId, index);
+    await updateNoteTemplateValues(toId, to);
+    await updateNoteTemplateValues(fromId, from);
+  }
+
+  function moveTask(task: Task, toId: string) {
+    const index = tasks.findIndex((other) => other.id === task.id);
+    const target = store.notes$[toId].peek()?.title || "Untitled";
+    move(noteId, toId, task.id)
+      .then(() =>
+        toast.add({
+          title: `Moved to ${target}`,
+          description: task.title || undefined,
+          actionProps: {
+            children: "Undo",
+            onClick: () =>
+              void move(toId, noteId, task.id, index).catch((cause: unknown) =>
+                toast.add({ type: "error", title: "Unable to undo the move", description: errorMessage(cause) }),
+              ),
+          },
+        }),
+      )
+      .catch((cause: unknown) => toast.add({ type: "error", title: "Unable to move this task", description: errorMessage(cause) }));
   }
 
   function rename(title: string) {
@@ -206,6 +242,8 @@ export function BrainstormPage({ noteId }: { noteId: string }) {
                   onAddSubtask={(changes) => save(addSubtaskValues(task, changes))}
                   onUpdateSubtask={(subtask, changes) => save(entryValues(subtask.id, changes))}
                   onRemoveSubtask={(subtask) => save(removeSubtaskValues(task, subtask))}
+                  moveTargets={moveTargets}
+                  onMove={tasks.length ? (toId) => moveTask(task, toId) : undefined}
                 />
               ))}
               <li className="flex items-center gap-3 rounded-xl border border-dashed border-border py-3 pr-4 pl-4 transition-colors focus-within:border-ring/60 focus-within:bg-card">

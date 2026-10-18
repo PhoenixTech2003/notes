@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { openTasks, readLink } from "../../../convex/global/todo_link";
-import { addSubtaskValues, addTaskValues, entryValues, linkValues, readTasks } from "./brainstorming";
+import { addSubtaskValues, addTaskValues, entryValues, linkValues, moveTaskValues, readTasks } from "./brainstorming";
 
 /** Builds a note's values the way the brainstorm page writes them. */
 function brainstorm() {
@@ -41,5 +41,27 @@ describe("openTasks", () => {
     const link = { workspaceId: "w1", workspaceTitle: "Work", listId: "l1", listTitle: "Ideas" };
     expect(readLink(linkValues(link))).toEqual(link);
     expect(readLink(entryValues("t1", { title: "x" }))).toBeNull();
+  });
+});
+
+describe("moveTaskValues", () => {
+  test("moves a task and its subtasks to the end of another note, and back", () => {
+    const source = brainstorm();
+    const target = brainstorm();
+    const [proposal] = readTasks(source.values());
+    const before = source.values();
+    const move = moveTaskValues(source.values(), target.values(), proposal.id);
+    source.apply(move.from);
+    target.apply(move.to);
+    expect(readTasks(source.values()).map((task) => task.title)).toEqual(["Book flights"]);
+    expect(Object.keys(source.values()).some((field) => field.startsWith(proposal.id) || field.startsWith(proposal.subtasks[0].id))).toBe(false);
+    expect(readTasks(target.values()).map((task) => task.title)).toEqual(["Draft the proposal", "Book flights", "Draft the proposal"]);
+    expect(readTasks(target.values())[2]).toEqual(proposal);
+
+    const undo = moveTaskValues(target.values(), source.values(), proposal.id, 0);
+    target.apply(undo.from);
+    source.apply(undo.to);
+    expect(source.values()).toEqual(before);
+    expect(readTasks(target.values())).toHaveLength(2);
   });
 });

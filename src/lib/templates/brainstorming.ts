@@ -156,3 +156,23 @@ export function removeSubtaskValues(task: Task, subtask: Subtask): Record<string
     [key(task.id, "subtasks")]: task.subtasks.filter((other) => other.id !== subtask.id).map((other) => other.id).join(" "),
   };
 }
+
+/**
+ * Moves a task and its subtasks from one note's values to another's, at
+ * `index` in its order or at the end. Undo is the same move back.
+ */
+export function moveTaskValues(from: Record<string, string>, to: Record<string, string>, id: string, index?: number) {
+  const entryIds = [id, ...ids(from[key(id, "subtasks")])];
+  const moved = Object.fromEntries(
+    Object.entries(from).filter(([field]) => entryIds.some((entry) => field === entry || field.startsWith(`${entry}:`))),
+  );
+  const order = ids(to[ORDER_KEY]).filter((other) => other !== id);
+  order.splice(index ?? order.length, 0, id);
+  return {
+    from: {
+      ...Object.fromEntries(Object.keys(moved).map((field) => [field, ""])),
+      [ORDER_KEY]: ids(from[ORDER_KEY]).filter((other) => other !== id).join(" "),
+    },
+    to: { ...moved, [ORDER_KEY]: order.join(" ") },
+  };
+}
