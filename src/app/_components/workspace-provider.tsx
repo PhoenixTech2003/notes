@@ -6,6 +6,7 @@ import { api } from "../../../convex/_generated/api";
 import { createWorkspace, type Workspace, type User, type Folder, type Note, type WorkspaceItem } from "@/state/workspace";
 import { session$ } from "@/state/session";
 import { Button } from "@/components/ui/button";
+import { signInHref } from "@/lib/search-params/sign-in";
 export type { Folder, Note, User, WorkspaceItem } from "@/state/workspace";
 
 const WorkspaceContext = createContext<{ user: User; store: Workspace } | null>(null);
@@ -44,7 +45,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     if (liveUser) session$.user.set({ ...liveUser, image: liveUser.image ?? undefined });
     else if (online && !isLoading && (!isAuthenticated || liveUser === null)) {
       session$.user.set(null);
-      window.location.replace("/sign-in");
+      // Come back here after signing in, e.g. to approve an AI agent.
+      const here = window.location.pathname + window.location.search;
+      window.location.replace(signInHref("/sign-in", { next: here === "/" ? null : here }));
     }
   }, [liveUser, online, isLoading, isAuthenticated]);
   if (!mounted || !user) return children;

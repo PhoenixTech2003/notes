@@ -1,9 +1,12 @@
 import { httpRouter } from "convex/server";
 import { authComponent, createAuth } from "./auth";
+import { mcp } from "./mcp";
 import * as todo from "./todo_http";
 
 const http = httpRouter();
 authComponent.registerRoutes(http, createAuth);
+// AI agents: `/mcp`, `/mcp/oauth/*` and the OAuth `/.well-known/*` documents.
+mcp.registerRoutes(http);
 
 // Called by the To-do app's backend.
 http.route({ path: "/todo/tasks", method: "POST", handler: todo.tasks });

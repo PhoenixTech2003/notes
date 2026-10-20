@@ -2,7 +2,7 @@ import { v, ConvexError, type Infer } from "convex/values";
 import { action } from "../_generated/server";
 import { internal } from "../_generated/api";
 import { authComponent } from "../auth";
-import { callTodo, linkValidator, type Transferred } from "../global/todo_link";
+import { callTodo, linkValidator, sendTasks } from "../global/todo_link";
 import { calendarStart, calendarTodos } from "../global/todo_calendar";
 import { calendarTodoValidator } from "../validators";
 export const uploadImage = action({
@@ -58,20 +58,7 @@ export const todoLists = action({
 export const sendToTodo = action({
   args: { noteId: v.string(), timeZone: v.string(), link: v.optional(linkValidator) },
   returns: v.number(),
-  handler: async (ctx, args) => {
-    const user = await authComponent.getAuthUser(ctx);
-    const note = await ctx.runQuery(internal.global.todo_link.noteForTransfer, { ownerId: user._id, noteId: args.noteId });
-    const link = args.link ?? note.link;
-    if (!link) throw new ConvexError("Choose a To-do list first");
-    if (!note.tasks.length) return 0;
-    const body = await callTodo(ctx, user._id, "/notes/transfer", {
-      noteId: note.noteId, listId: link.listId, timeZone: args.timeZone, tasks: note.tasks,
-    }) as { transferred: Transferred[] };
-    await ctx.runMutation(internal.global.todo_link.markTransferred, {
-      ownerId: user._id, noteId: note.noteId, items: body.transferred, ...(args.link ? { link: args.link } : {}),
-    });
-    return body.transferred.length;
-  },
+  handler: async (ctx, args) => sendTasks(ctx, (await authComponent.getAuthUser(ctx))._id, args),
 });
 
 type CalendarTodo = Infer<typeof calendarTodoValidator>;

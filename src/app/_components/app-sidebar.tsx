@@ -2,11 +2,12 @@
 
 import { authClient } from "@/lib/auth-client";
 import { AppIcon } from "@/app/_components/app-icon";
-import { WorkspaceLink as Link } from "@/state/navigation";
+import { WorkspaceLink as Link, useWorkspaceRouter } from "@/state/navigation";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { useAction, useQuery } from "convex/react";
 import {
+  BotIcon,
   ChevronsUpDownIcon,
   FolderPlusIcon,
   LinkIcon,
@@ -121,6 +122,7 @@ export function AppSidebar() {
 function UserMenu() {
   const { user } = useWorkspace();
   const router = useRouter();
+  const workspaceRouter = useWorkspaceRouter();
   const initials = user.name
     .split(" ")
     .map((part) => part[0])
@@ -146,6 +148,10 @@ function UserMenu() {
           </DropdownMenuTrigger>
           <DropdownMenuContent side="top">
             <TodoConnectionItem />
+            <DropdownMenuItem onClick={() => workspaceRouter.push("/connect/agent")}>
+              <BotIcon />
+              AI agents
+            </DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem
               onClick={async () => {

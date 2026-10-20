@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { authClient } from "@/lib/auth-client";
+import { loadSignIn } from "@/lib/search-params/sign-in";
 
 export function GoogleSignInButton({ className }: { className?: string }) {
   const [pending, setPending] = useState(false);
@@ -14,7 +15,7 @@ export function GoogleSignInButton({ className }: { className?: string }) {
     setFailed(false);
     const { error } = await authClient.signIn.social({
       provider: "google",
-      callbackURL: "/",
+      callbackURL: loadSignIn(window.location.search).next ?? "/",
     });
     if (error) {
       setPending(false);

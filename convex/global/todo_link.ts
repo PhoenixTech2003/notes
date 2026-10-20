@@ -1,5 +1,5 @@
 import { ConvexError, v, type Infer } from "convex/values";
-import type { Doc } from "../_generated/dataModel";
+import type { Doc, Id } from "../_generated/dataModel";
 import { env, internalMutation, internalQuery, type ActionCtx, type MutationCtx, type QueryCtx } from "../_generated/server";
 import { internal } from "../_generated/api";
 import { mergeTemplateValues } from "./sync_model";
@@ -77,6 +77,26 @@ export function openTasks(values: Record<string, string>) {
 }
 export type OpenTask = ReturnType<typeof openTasks>[number];
 
+/** Every task in a brainstorming note, done or sent to To-do or not, for reading it. */
+export function brainstormTasks(values: Record<string, string>) {
+  const summary = (id: string) => ({
+    entryId: id,
+    title: values[id] ?? "",
+    completed: values[`${id}:completed`] === DONE,
+    sentToTodo: !!values[`${id}:transfer`],
+  });
+  return ids(values[ORDER_KEY])
+    .filter(id => (values[id] ?? "").trim())
+    .map(id => ({
+      ...summary(id),
+      description: values[`${id}:description`] ?? "",
+      dueDate: values[`${id}:dueDate`] ?? "",
+      dueTime: values[`${id}:dueTime`] ?? "",
+      priority: PRIORITIES.find(p => p === values[`${id}:priority`]) ?? "none",
+      subtasks: ids(values[`${id}:subtasks`]).map(summary),
+    }));
+}
+
 export const linkValidator = v.object({ workspaceId: v.string(), workspaceTitle: v.string(), listId: v.string(), listTitle: v.string() });
 export type TodoListLink = Infer<typeof linkValidator>;
 export function readLink(values: Record<string, string>): TodoListLink | null {
@@ -115,7 +135,7 @@ export const todoToken = internalQuery({
 });
 
 /** The owner's brainstorming notes that are neither deleted nor in a folder being deleted. */
-async function brainstormNotes(ctx: QueryCtx, ownerId: string) {
+export async function brainstormNotes(ctx: QueryCtx, ownerId: string) {
   const notes = await ctx.db.query("notes")
     .withIndex("by_ownerId_and_templateKey", q => q.eq("ownerId", ownerId).eq("templateKey", BRAINSTORMING))
     .take(500);
@@ -305,8 +325,11 @@ export const forgetLink = internalMutation({
   },
 });
 
+/** What calling To-do needs of an action, so MCP tool handlers can call it too. */
+type RunCtx = Pick<ActionCtx, "runQuery" | "runMutation">;
+
 /** Calls the To-do app as `ownerId`. */
-export async function callTodo(ctx: ActionCtx, ownerId: string, path: string, body: unknown): Promise<unknown> {
+export async function callTodo(ctx: RunCtx, ownerId: string, path: string, body: unknown): Promise<unknown> {
   const api = env.TODO_API_URL;
   const token = await ctx.runQuery(internal.global.todo_link.todoToken, { ownerId });
   if (!api) throw new ConvexError("Connecting to To-do is not set up yet");
@@ -326,4 +349,29 @@ export async function callTodo(ctx: ActionCtx, ownerId: string, path: string, bo
     throw new ConvexError(message ?? "To-do could not be reached. Try again.");
   }
   return result;
+}
+
+/**
+ * Sends a brainstorming note's open tasks, or just `entryId`, to its To-do
+ * list (or to `link`, which the note then remembers), and marks them
+ * transferred. Returns how many went.
+ */
+export async function sendTasks(
+  ctx: RunCtx, ownerId: string,
+  args: { noteId: string; timeZone: string; link?: TodoListLink; entryId?: string },
+): Promise<number> {
+  const note: { noteId: Id<"notes">; link: TodoListLink | null; tasks: OpenTask[] } =
+    await ctx.runQuery(internal.global.todo_link.noteForTransfer, { ownerId, noteId: args.noteId });
+  const link = args.link ?? note.link;
+  if (!link) throw new ConvexError("Choose a To-do list for this note first");
+  const tasks = args.entryId ? note.tasks.filter(task => task.entryId === args.entryId) : note.tasks;
+  if (args.entryId && !tasks.length) throw new ConvexError("That task is not open in this note, or is already in To-do");
+  if (!tasks.length) return 0;
+  const body = await callTodo(ctx, ownerId, "/notes/transfer", {
+    noteId: note.noteId, listId: link.listId, timeZone: args.timeZone, tasks,
+  }) as { transferred: Transferred[] };
+  await ctx.runMutation(internal.global.todo_link.markTransferred, {
+    ownerId, noteId: note.noteId, items: body.transferred, ...(args.link ? { link: args.link } : {}),
+  });
+  return body.transferred.length;
 }
