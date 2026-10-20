@@ -33,9 +33,11 @@ describe("To-do's calendar", () => {
     expect(tasks).toEqual([{ noteId, noteTitle: "Garden", entryId: "t1", title: "Buy seeds", dueDate: "2099-03-04", dueTime: "09:30", priority: "none" }]);
   });
 
-  test("lists a linked note's tasks not yet in To-do for its list, done or not", async () => {
+  test("lists a note's tasks not yet in To-do for its list, done or not", async () => {
     const { t, noteId } = await setup();
-    expect(await t.query(internal.global.todo_link.noteListTasksFor, { ownerId: "owner" })).toEqual([]);
+    // Without a list they go to To-do's inbox.
+    const unlinked = await t.query(internal.global.todo_link.noteListTasksFor, { ownerId: "owner" });
+    expect(unlinked.map(task => [task.entryId, task.listId])).toEqual([["t1", ""], ["t3", ""], ["t4", ""]]);
     await t.run(async (ctx) => {
       const note = (await ctx.db.get("notes", noteId))!;
       await ctx.db.patch("notes", noteId, { templateValues: {

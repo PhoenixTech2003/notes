@@ -160,18 +160,20 @@ export const noteCalendarFor = internalQuery({
   },
 });
 
-/** Tasks not yet in To-do, done or not, from each note that names a To-do list, for that list's page. */
+/**
+ * Tasks not yet in To-do, done or not, for the page of the list their note
+ * names; a note that names none sends them to To-do's inbox, with no list ID.
+ */
 export const noteListTasksFor = internalQuery({
   args: { ownerId: v.string() },
   handler: async (ctx, { ownerId }) => {
     const result = [];
     for (const note of await brainstormNotes(ctx, ownerId)) {
       const values = note.templateValues ?? {};
-      const link = readLink(values);
-      if (!link) continue;
+      const listId = readLink(values)?.listId ?? "";
       for (const task of openTasks(values))
         result.push({
-          noteId: note._id, noteTitle: note.title, listId: link.listId, entryId: task.entryId, title: task.title,
+          noteId: note._id, noteTitle: note.title, listId, entryId: task.entryId, title: task.title,
           dueDate: task.dueDate, dueTime: task.dueTime, priority: task.priority,
           completed: values[`${task.entryId}:completed`] === DONE, subtasks: task.subtasks.length,
         });
