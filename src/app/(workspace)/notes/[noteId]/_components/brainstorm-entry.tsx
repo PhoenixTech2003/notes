@@ -92,9 +92,8 @@ export function BrainstormEntry({
               defaultValue={task.description}
               rows={1}
               className="min-h-0 resize-none overflow-hidden rounded-none border-0 bg-transparent p-0 text-sm leading-relaxed text-muted-foreground shadow-none focus-visible:ring-0 md:text-sm dark:bg-transparent"
-              onBlur={(event) => {
-                if (event.target.value !== task.description) onChange({ description: event.target.value });
-              }}
+              // Saved as it's typed; the store debounces the sync.
+              onChange={(event) => onChange({ description: event.target.value })}
             />
           </div>
         ) : (
