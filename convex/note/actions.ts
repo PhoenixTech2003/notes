@@ -54,9 +54,9 @@ export const todoLists = action({
   },
 });
 
-/** Sends the note's open tasks to its To-do list and marks them transferred. */
+/** Sends the note's open tasks, or just `entryId`, to its To-do list and marks them transferred. */
 export const sendToTodo = action({
-  args: { noteId: v.string(), timeZone: v.string(), link: v.optional(linkValidator) },
+  args: { noteId: v.string(), timeZone: v.string(), link: v.optional(linkValidator), entryId: v.optional(v.string()) },
   returns: v.number(),
   handler: async (ctx, args) => sendTasks(ctx, (await authComponent.getAuthUser(ctx))._id, args),
 });

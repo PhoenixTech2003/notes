@@ -1,7 +1,7 @@
 "use client";
 
 import type { CSSProperties } from "react";
-import { BellIcon, CheckIcon, ListChecksIcon, Maximize2Icon, Minimize2Icon, RepeatIcon, Trash2Icon } from "lucide-react";
+import { BellIcon, CheckIcon, ListChecksIcon, Maximize2Icon, Minimize2Icon, RepeatIcon, SendIcon, Trash2Icon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import type { Subtask, SubtaskChanges, Task, TaskChanges } from "@/lib/templates/brainstorming";
@@ -29,6 +29,8 @@ export function BrainstormEntry({
   onRemoveSubtask,
   moveTargets,
   onMove,
+  onSend,
+  sendDisabled,
 }: {
   task: Task;
   open: boolean;
@@ -41,6 +43,9 @@ export function BrainstormEntry({
   moveTargets: MoveTarget[];
   /** Left out while the card is an unsaved draft. */
   onMove?: (noteId: string) => void;
+  /** Sends just this task to the note's To-do list; left out until it can go. */
+  onSend?: () => void;
+  sendDisabled?: boolean;
 }) {
   if (task.transferred) return <TransferredEntry task={task} />;
   const due = dueMark(task.dueDate, task.dueTime);
@@ -123,6 +128,19 @@ export function BrainstormEntry({
         <span title={due.long} className={cn("w-14 shrink-0 pt-1.5 text-right font-mono text-xs tabular-nums", DUE_INK[due.tone])}>
           {due.short}
         </span>
+        {onSend && (
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            className="text-muted-foreground"
+            disabled={sendDisabled}
+            aria-label={`Send ${label} to To-do`}
+            title="Send to To-do"
+            onClick={onSend}
+          >
+            <SendIcon />
+          </Button>
+        )}
         <Button
           variant="ghost"
           size="icon-sm"

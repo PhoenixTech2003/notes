@@ -37,8 +37,8 @@ import { TodoDestination } from "./todo-destination";
 
 /**
  * A brainstorming note: ideas written down as To-do app tasks, each a card
- * on the note's sheet that minimizes to a line or maximizes to its fields. Tasks sync as note template values; sending them to the To-do app
- * is not wired up yet.
+ * on the note's sheet that minimizes to a line or maximizes to its fields. Tasks sync as note template values and go to
+ * the To-do app all at once or one card at a time.
  */
 export function BrainstormPage({ noteId }: { noteId: string }) {
   const { store, updateNote, updateNoteTemplateValues } = useWorkspace();
@@ -77,7 +77,10 @@ export function BrainstormPage({ noteId }: { noteId: string }) {
   const { connect, connecting } = useConnectTodo();
   const todoCalendar = useTodoCalendar(Boolean(connection));
   const send = useAction(api.note.actions.sendToTodo);
-  const [sending, setSending] = useState(false);
+  // "all", or the one task being sent.
+  const [sending, setSending] = useState<string | null>(null);
+  // The server sends what it holds, so wait until this device has synced.
+  const canSend = Boolean(connection && link) && !sending && !syncing && online;
   const [nextLine, setNextLine] = useState("");
 
   function save(values: Record<string, string>) {
@@ -138,18 +141,20 @@ export function BrainstormPage({ noteId }: { noteId: string }) {
     if (next !== note.title) void updateNote(noteId, { title: next });
   }
 
-  async function sendToTodo() {
-    setSending(true);
+  /** Sends every open task, or just `task`. */
+  async function sendToTodo(task?: Task) {
+    setSending(task?.id ?? "all");
     try {
-      const count = await send({ noteId, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone });
-      toast.add({
-        title: count === 1 ? "Sent 1 task to To-do" : `Sent ${count} tasks to To-do`,
-        description: link ? `They’re in ${link.workspaceTitle} › ${link.listTitle}.` : undefined,
-      });
+      const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      const count = await send({ noteId, timeZone, ...(task ? { entryId: task.id } : {}) });
+      const where = link ? `${link.workspaceTitle} › ${link.listTitle}` : "To-do";
+      toast.add(task
+        ? { title: "Sent to To-do", description: `${task.title} is in ${where}.` }
+        : { title: count === 1 ? "Sent 1 task to To-do" : `Sent ${count} tasks to To-do`, description: `They’re in ${where}.` });
     } catch (cause) {
       toast.add({ type: "error", title: "Unable to send to To-do", description: errorMessage(cause) });
     } finally {
-      setSending(false);
+      setSending(null);
     }
   }
 
@@ -170,13 +175,12 @@ export function BrainstormPage({ noteId }: { noteId: string }) {
             <Button
               variant="outline"
               size="sm"
-              // The server sends what it holds, so wait until this device has synced.
-              disabled={!link || !unsent || sending || syncing || !online}
+              disabled={!canSend || !unsent}
               title={!link ? "Choose a To-do list first" : syncing ? "Waiting for this note to sync" : undefined}
               onClick={() => void sendToTodo()}
             >
               <SendIcon data-icon="inline-start" />
-              {sending ? "Sending…" : unsent ? `Send ${unsent} to To-do` : "All sent"}
+              {sending === "all" ? "Sending…" : unsent ? `Send ${unsent} to To-do` : "All sent"}
             </Button>
           </>
         ) : null}
@@ -244,6 +248,8 @@ export function BrainstormPage({ noteId }: { noteId: string }) {
                   onRemoveSubtask={(subtask) => save(removeSubtaskValues(task, subtask))}
                   moveTargets={moveTargets}
                   onMove={tasks.length ? (toId) => moveTask(task, toId) : undefined}
+                  onSend={connection && link && tasks.length && task.title ? () => void sendToTodo(task) : undefined}
+                  sendDisabled={!canSend}
                 />
               ))}
               <li className="flex items-center gap-3 rounded-xl border border-dashed border-border py-3 pr-4 pl-4 transition-colors focus-within:border-ring/60 focus-within:bg-card">
