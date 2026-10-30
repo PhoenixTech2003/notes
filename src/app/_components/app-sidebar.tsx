@@ -1,9 +1,7 @@
 "use client";
 
-import { authClient } from "@/lib/auth-client";
 import { AppIcon } from "@/app/_components/app-icon";
-import { WorkspaceLink as Link, useWorkspaceRouter } from "@/state/navigation";
-import { useRouter } from "next/navigation";
+import { WorkspaceLink as Link, signOut, useWorkspaceRouter } from "@/state/navigation";
 import { useState } from "react";
 import { useAction, useQuery } from "convex/react";
 import {
@@ -47,7 +45,6 @@ import { useModifierKey } from "@/hooks/use-modifier-key";
 import { CreateFolderDialog } from "./create-folder-dialog";
 import { FolderTree } from "./folder-tree";
 import { useOpenSearch } from "./search-command";
-import { clearLocalSession } from "@/state/session";
 import { useWorkspace, WorkspaceSyncStatus } from "./workspace-provider";
 
 export function AppSidebar() {
@@ -121,7 +118,6 @@ export function AppSidebar() {
 
 function UserMenu() {
   const { user } = useWorkspace();
-  const router = useRouter();
   const workspaceRouter = useWorkspaceRouter();
   const initials = user.name
     .split(" ")
@@ -154,12 +150,7 @@ function UserMenu() {
             </DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem
-              onClick={async () => {
-                await authClient.signOut();
-                await clearLocalSession();
-                router.replace("/sign-in");
-                router.refresh();
-              }}
+              onClick={() => void signOut()}
             >
               <LogOutIcon />
               Sign out

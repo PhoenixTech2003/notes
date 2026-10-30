@@ -1,6 +1,5 @@
 "use client";
-import { WorkspaceLink as Link } from "@/state/navigation";
-import { usePathname } from "next/navigation";
+import { WorkspaceLink as Link, useWorkspacePathname as usePathname } from "@/state/navigation";
 import { useEffect, useState } from "react";
 import {
   DndContext,

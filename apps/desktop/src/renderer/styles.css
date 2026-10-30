@@ -1,0 +1,13 @@
+@import "@fontsource-variable/instrument-sans";
+@import "@fontsource-variable/literata";
+@import "@fontsource-variable/geist-mono";
+@import "../../../../src/app/globals.css";
+@source "../../../../src";
+@source ".";
+
+/* What next/font sets on <html> in the web app's root layout. */
+:root {
+  --font-instrument-sans: "Instrument Sans Variable", sans-serif;
+  --font-literata: "Literata Variable", serif;
+  --font-geist-mono: "Geist Mono Variable", monospace;
+}

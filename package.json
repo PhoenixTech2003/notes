@@ -7,7 +7,9 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "vitest run"
+    "test": "vitest run",
+    "desktop": "pnpm --filter @notes/desktop dev",
+    "desktop:prod": "pnpm --filter @notes/desktop dev:prod"
   },
   "dependencies": {
     "@automerge/automerge": "^3.5.0",

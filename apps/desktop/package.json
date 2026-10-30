@@ -1,0 +1,26 @@
+{
+  "name": "@notes/desktop",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Notes for the desktop",
+  "author": "Chiyembekezo Chilembwe <phoenixtech2003@gmail.com>",
+  "homepage": "https://notes-indol-kappa.vercel.app",
+  "main": "./out/main/index.js",
+  "scripts": {
+    "dev": "electron-vite dev",
+    "dev:prod": "electron-vite dev --mode prod",
+    "build": "electron-vite build --mode prod",
+    "package": "electron-vite build --mode prod && electron-builder --publish never -c.electronVersion=$(node -p \"require('electron/package.json').version\")",
+    "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.1.12",
+    "@types/node": "^20",
+    "@vitejs/plugin-react": "^6.1.2",
+    "electron": "^45.0.0",
+    "electron-builder": "^26.15.3",
+    "electron-vite": "^6.0.0",
+    "typescript": "^5",
+    "vite": "^8.3.0"
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "services": {
+    "web": {
+      "root": ".",
+      "framework": "nextjs",
+      "installCommand": "pnpm install --frozen-lockfile --filter notes",
+      "buildCommand": "pnpm exec convex deploy --cmd 'pnpm build' --cmd-url-env-var-name NEXT_PUBLIC_CONVEX_URL",
+      "ignoreCommand": "git diff --quiet HEAD^ HEAD -- . ':(exclude)apps/desktop' ':(exclude)docs' ':(exclude)*.md'"
+    }
+  },
+  "rewrites": [
+    { "source": "/(.*)", "destination": { "service": "web" } }
+  ]
+}

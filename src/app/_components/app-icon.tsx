@@ -1,9 +1,10 @@
 import Image from "next/image";
+import icon from "../icon.svg";
 
 export function AppIcon() {
   return (
     <Image
-      src="/icon.svg"
+      src={icon}
       alt=""
       width={28}
       height={28}
