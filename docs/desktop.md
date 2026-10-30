@@ -8,6 +8,7 @@ the same way the Money desktop app does. Its renderer aliases `@` to the root
 | --- | --- |
 | `@/state/navigation` | `src/renderer/navigation.tsx` (plain `history.pushState`) |
 | `@/env/client` | `src/renderer/env.ts` (`VITE_*` variables) |
+| `@/lib/auth-client` | `src/renderer/auth-client.ts` (Convex site as base URL) |
 | `next/image`, `next/dynamic` | `src/renderer/shims/` |
 
 So page code imports navigation from `@/state/navigation`, never

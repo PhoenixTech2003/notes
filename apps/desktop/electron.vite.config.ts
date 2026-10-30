@@ -24,6 +24,7 @@ export default defineConfig({
       alias: [
         { find: '@/state/navigation', replacement: resolve(renderer, 'navigation.tsx') },
         { find: '@/env/client', replacement: resolve(renderer, 'env.ts') },
+        { find: '@/lib/auth-client', replacement: resolve(renderer, 'auth-client.ts') },
         { find: 'next/image', replacement: resolve(renderer, 'shims/image.tsx') },
         { find: 'next/dynamic', replacement: resolve(renderer, 'shims/dynamic.tsx') },
         // Automerge's browser build imports its wasm as an ES module, which Vite
