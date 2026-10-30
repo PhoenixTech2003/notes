@@ -1,6 +1,7 @@
 import { httpRouter } from "convex/server";
 import { authComponent, createAuth } from "./auth";
 import { mcp } from "./mcp";
+import * as money from "./money_http";
 import * as todo from "./todo_http";
 
 const http = httpRouter();
@@ -16,5 +17,10 @@ http.route({ path: "/todo/disconnect", method: "POST", handler: todo.disconnect 
 http.route({ path: "/todo/calendar", method: "POST", handler: todo.calendar });
 http.route({ path: "/todo/reschedule", method: "POST", handler: todo.reschedule });
 http.route({ path: "/todo/calendar-mirror", method: "POST", handler: todo.calendarMirror });
+
+// Called by the Money app's backend.
+http.route({ path: "/money/exchange", method: "POST", handler: money.exchange });
+http.route({ path: "/money/note", method: "POST", handler: money.note });
+http.route({ path: "/money/disconnect", method: "POST", handler: money.disconnect });
 
 export default http;

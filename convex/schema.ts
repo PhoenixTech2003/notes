@@ -54,6 +54,21 @@ export default defineSchema({
     todos: v.array(calendarTodoValidator),
     syncedAt: v.number(),
   }).index("by_ownerId", ["ownerId"]),
+  // A user's connection to the Money app, which Money starts and Notes
+  // approves with a one-time code. Notes keeps the token it sends and only a
+  // hash of the one it receives.
+  moneyLinks: defineTable({
+    ownerId: v.string(),
+    state: v.string(),
+    codeHash: v.optional(v.string()),
+    codeExpiresAt: v.optional(v.number()),
+    tokenHash: v.optional(v.string()),
+    moneyToken: v.optional(v.string()),
+    connectedAt: v.optional(v.number()),
+  })
+    .index("by_ownerId", ["ownerId"])
+    .index("by_codeHash", ["codeHash"])
+    .index("by_tokenHash", ["tokenHash"]),
   // A connection started here and waiting for the user to approve it in To-do.
   todoConnects: defineTable({
     ownerId: v.string(),

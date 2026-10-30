@@ -12,6 +12,9 @@ const app = defineApp({
     // The To-do app's Convex HTTP API and web app, for connecting the two.
     TODO_API_URL: v.optional(v.string()),
     TODO_APP_URL: v.optional(v.string()),
+    // The Money app's Convex HTTP API and web app, for connecting the two.
+    MONEY_API_URL: v.optional(v.string()),
+    MONEY_APP_URL: v.optional(v.string()),
   },
 });
 

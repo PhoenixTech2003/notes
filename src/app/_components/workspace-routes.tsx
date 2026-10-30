@@ -2,6 +2,7 @@
 import { usePathname } from "next/navigation";
 import { HomePage } from "../(workspace)/_components/home-page";
 import { ConnectAgentPage } from "../(workspace)/connect/agent/_components/connect-agent-page";
+import { ConnectMoneyPage } from "../(workspace)/connect/money/_components/connect-money-page";
 import { ConnectTodoPage } from "../(workspace)/connect/todo/_components/connect-todo-page";
 import { FolderPage } from "../(workspace)/folders/[folderId]/_components/folder-page";
 import { NotePage } from "../(workspace)/notes/[noteId]/_components/note-page";
@@ -13,6 +14,7 @@ export function WorkspaceRoutes() {
   if (pathname === "/search") return <SearchPage />;
   if (pathname === "/connect/todo") return <ConnectTodoPage />;
   if (pathname === "/connect/agent") return <ConnectAgentPage />;
+  if (pathname === "/connect/money") return <ConnectMoneyPage />;
   const match = /^\/(folders|notes)\/([^/]+)$/.exec(pathname);
   if (match?.[1] === "folders") return <FolderPage key={match[2]} folderId={match[2]} />;
   if (match?.[1] === "notes") return <NotePage key={match[2]} noteId={match[2]} />;
