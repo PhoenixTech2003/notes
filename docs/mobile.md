@@ -31,6 +31,13 @@ Packages with a React peer (`react`, `convex`, `@legendapp/state`) are
 installed once per React version, and the web app uses a different React from
 the phone. `metro.config.js` and `tsconfig.json` point the web app's code at
 the phone's copies so there is one Legend and one Convex at runtime.
+Legend also ships CommonJS and ESM builds, and Metro picks one per import
+site; `metro.config.js` always resolves the ESM build, since two Legend cores
+leave the replica unable to sync.
+
+A cloud in every screen's header shows sync: synced, syncing, offline or
+needing attention. It opens the account sheet, which explains the state and
+offers to retry.
 
 ## Running
 

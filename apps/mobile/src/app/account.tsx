@@ -2,6 +2,7 @@ import { useQuery } from "convex/react";
 import Constants from "expo-constants";
 import * as Updates from "expo-updates";
 import { LogOut, RefreshCw, UserRound } from "lucide-react-native";
+import { useSyncStatus, useWorkspace } from "~/lib/workspace";
 import { useState } from "react";
 import { View } from "react-native";
 import { api } from "@convex/_generated/api";
@@ -39,6 +40,8 @@ export default function Account() {
         <Text style={{ fontSize: 28, fontFamily: fonts.serifSemiBold, letterSpacing: -0.5 }}>{user?.name ?? "Your account"}</Text>
         {user?.email ? <Caption style={{ fontSize: 12 }}>{user.email}</Caption> : null}
       </View>
+
+      <SyncCard />
 
       <Docket>
         <DocketHeader label="Appearance" />
@@ -83,5 +86,36 @@ export default function Account() {
         }
       />
     </SheetBody>
+  );
+}
+
+const SYNC_COPY = {
+  synced: "Everything is saved to the cloud.",
+  syncing: "Sending your latest changes…",
+  loading: "Downloading your folders and notes…",
+  offline: "You’re offline. Changes are saved on this phone and sync when you’re back online.",
+  error: "Sync needs attention.",
+} as const;
+
+function SyncCard() {
+  const theme = useTheme();
+  const { store } = useWorkspace();
+  const { status, error, pending } = useSyncStatus();
+  return (
+    <Docket>
+      <DocketHeader label="Sync" />
+      <View style={{ gap: 12, padding: 16 }}>
+        <Text style={{ fontSize: 14, lineHeight: 20 }}>
+          {SYNC_COPY[status]}
+          {status === "offline" && pending ? " Some changes are waiting to be sent." : ""}
+        </Text>
+        {error ? (
+          <>
+            <Text style={{ fontSize: 14, lineHeight: 20, color: theme.destructive }}>{error} Your edits on this phone are kept.</Text>
+            <Button label="Retry sync" icon={RefreshCw} variant="outline" size="sm" onPress={() => store.retry()} />
+          </>
+        ) : null}
+      </View>
+    </Docket>
   );
 }

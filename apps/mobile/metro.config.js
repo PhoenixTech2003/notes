@@ -1,3 +1,4 @@
+const fs = require("node:fs");
 const path = require("node:path");
 const { getDefaultConfig } = require("expo/metro-config");
 
@@ -19,9 +20,16 @@ config.resolver.resolveRequest = (context, moduleName, platform) => {
     return { type: "sourceFile", filePath: path.join(lib, "legend-local-storage.ts") };
 
   const resolve = resolveRequest ?? context.resolveRequest;
-  if (shared.test(moduleName) && webCode.some((dir) => context.originModulePath.startsWith(dir)))
-    return resolve({ ...context, originModulePath: path.join(__dirname, "package.json") }, moduleName, platform);
-  const resolution = resolve(context, moduleName, platform);
+  const fromWeb = shared.test(moduleName) && webCode.some((dir) => context.originModulePath.startsWith(dir));
+  const resolution = resolve(fromWeb ? { ...context, originModulePath: path.join(__dirname, "package.json") } : context, moduleName, platform);
+  // Legend ships CommonJS and ESM builds, and Metro picks one per import site:
+  // app code got index.js while Legend's own sync and React modules got
+  // index.mjs, leaving two separate cores and a replica that never synced.
+  // Always use the ESM build so there is one.
+  if (resolution.type === "sourceFile" && /\/@legendapp\/state\/.+\.js$/.test(resolution.filePath)) {
+    const esm = resolution.filePath.replace(/\.js$/, ".mjs");
+    if (fs.existsSync(esm)) return { ...resolution, filePath: esm };
+  }
   // Automerge's browser build imports its wasm as an ES module, which Metro
   // can't; the base64 build (what Next.js and the desktop app use) inlines it.
   if (resolution.type === "sourceFile" && resolution.filePath.endsWith("/entrypoints/fullfat_bundler.js"))

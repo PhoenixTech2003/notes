@@ -5,7 +5,9 @@ import { AppState } from "react-native";
 
 const { safeParse, safeStringify } = internal;
 const METADATA = "__m";
-const directory = new Directory(Paths.document, "replica");
+// Versioned: an earlier build could leave sync metadata without the data, so
+// it starts from a clean download.
+const directory = new Directory(Paths.document, "replica-v2");
 
 /**
  * Legend persistence in plain files, one JSON file per table. Reads are

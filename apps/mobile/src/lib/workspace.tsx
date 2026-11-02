@@ -128,3 +128,17 @@ export function isLive(folders: Record<string, Folder>, id: string | null): bool
   }
   return true;
 }
+
+export type SyncStatus = "synced" | "syncing" | "loading" | "offline" | "error";
+
+/** Where this phone's copy stands against the server. */
+export function useSyncStatus(): { status: SyncStatus; error?: string; pending: boolean } {
+  const { store, online } = useWorkspace();
+  const error = useValue(() => Object.values(store.errors$.get())[0]);
+  const pending = useValue(() => store.inFlight$.get() > 0 || store.unsynced$.get());
+  const loaded = useValue(() => store.folderSync$.isLoaded.get() && store.noteSync$.isLoaded.get());
+  if (error) return { status: "error", error, pending };
+  if (!online) return { status: "offline", pending };
+  if (!loaded) return { status: "loading", pending };
+  return { status: pending ? "syncing" : "synced", pending };
+}

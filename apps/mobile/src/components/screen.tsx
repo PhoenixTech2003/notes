@@ -4,7 +4,7 @@ import { useState, type ReactNode } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import Animated, { useAnimatedScrollHandler, useAnimatedStyle, useDerivedValue, useReducedMotion, useSharedValue } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { SettingsButton, ThemeToggle } from "./header-buttons";
+import { SettingsButton, SyncIndicator, ThemeToggle } from "./header-buttons";
 import { Logo } from "./logo";
 import { Text } from "./ui";
 import { fonts, useTheme } from "~/lib/theme";
@@ -92,6 +92,7 @@ export function Screen({
           </Animated.View>
         </View>
         <View style={styles.actions}>
+          <SyncIndicator />
           <ThemeToggle />
           <SettingsButton />
           {actions}
