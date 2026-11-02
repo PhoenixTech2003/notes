@@ -103,31 +103,34 @@ function RootStack() {
     contentStyle: { backgroundColor: theme.card },
   };
 
-  return (
-    // Keyed so signing out drops the previous account's notes.
-    <WorkspaceProvider key={status} fallback={<Loading />}>
-      <Stack
-        screenOptions={{
-          headerShown: false,
-          contentStyle: { backgroundColor: theme.background },
-        }}
-      >
-        <Stack.Protected guard={status === "signedIn"}>
-          <Stack.Screen name="(tabs)" />
-          <Stack.Screen name="note/[id]" />
-          <Stack.Screen
-            name="name"
-            options={{ ...sheet, sheetAllowedDetents: [0.45, 1] }}
-          />
-          <Stack.Screen
-            name="account"
-            options={{ ...sheet, sheetAllowedDetents: [0.6, 1] }}
-          />
-        </Stack.Protected>
-        <Stack.Protected guard={status === "signedOut"}>
-          <Stack.Screen name="sign-in" />
-        </Stack.Protected>
-      </Stack>
-    </WorkspaceProvider>
+  const stack = (
+    <Stack
+      screenOptions={{
+        headerShown: false,
+        contentStyle: { backgroundColor: theme.background },
+      }}
+    >
+      <Stack.Protected guard={status === "signedIn"}>
+        <Stack.Screen name="(tabs)" />
+        <Stack.Screen name="note/[id]" />
+        <Stack.Screen
+          name="name"
+          options={{ ...sheet, sheetAllowedDetents: [0.45, 1] }}
+        />
+        <Stack.Screen
+          name="account"
+          options={{ ...sheet, sheetAllowedDetents: [0.6, 1] }}
+        />
+      </Stack.Protected>
+      <Stack.Protected guard={status === "signedOut"}>
+        <Stack.Screen name="sign-in" />
+      </Stack.Protected>
+    </Stack>
+  );
+  // Only a signed-in phone has a workspace; signing out drops it.
+  return status === "signedIn" ? (
+    <WorkspaceProvider fallback={<Loading />}>{stack}</WorkspaceProvider>
+  ) : (
+    stack
   );
 }
