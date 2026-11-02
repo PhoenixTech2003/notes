@@ -5,6 +5,8 @@
   "dependencies": {
     "@automerge/automerge": "^3.5.0",
     "@automerge/automerge-repo": "2.6.0-alpha.3",
+    "@expo-google-fonts/instrument-sans": "^0.4.2",
+    "@expo-google-fonts/literata": "^0.4.3",
     "@tiptap/core": "3.31.3",
     "@tiptap/pm": "3.31.3",
     "convex": "^1.45.0",
@@ -12,6 +14,7 @@
     "expo-constants": "~58.0.14",
     "expo-crypto": "~58.0.7",
     "expo-font": "~58.0.11",
+    "expo-haptics": "~58.0.7",
     "expo-image": "~58.0.18",
     "expo-linking": "~58.0.15",
     "expo-router": "~58.0.28",
@@ -19,7 +22,10 @@
     "expo-splash-screen": "~58.0.12",
     "expo-status-bar": "~58.0.4",
     "expo-system-ui": "~58.0.7",
+    "expo-updates": "~58.0.20",
     "expo-web-browser": "~58.0.7",
+    "lucide-react": "^1.45.0",
+    "lucide-react-native": "^1.66.0",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "react-native": "0.88.1",
@@ -27,6 +33,7 @@
     "react-native-reanimated": "4.7.1",
     "react-native-safe-area-context": "~5.10.1",
     "react-native-screens": "~4.30.0",
+    "react-native-svg": "15.16.0",
     "react-native-web": "^0.21.4",
     "react-native-worklets": "0.13.0"
   },
@@ -40,7 +47,9 @@
     "ios": "expo start --ios",
     "web": "expo start --web",
     "lint": "expo lint",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "update:preview": "EXPO_PUBLIC_CONVEX_URL=https://hidden-loris-91.convex.cloud EXPO_PUBLIC_CONVEX_SITE_URL=https://hidden-loris-91.convex.site EXPO_PUBLIC_WEB_URL=https://notes-indol-kappa.vercel.app eas update --channel preview",
+    "update:production": "EXPO_PUBLIC_CONVEX_URL=https://hidden-loris-91.convex.cloud EXPO_PUBLIC_CONVEX_SITE_URL=https://hidden-loris-91.convex.site EXPO_PUBLIC_WEB_URL=https://notes-indol-kappa.vercel.app eas update --channel production"
   },
   "private": true,
   "description": "Notes for phones"

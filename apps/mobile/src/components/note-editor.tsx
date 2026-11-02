@@ -3,6 +3,21 @@
 import * as A from "@automerge/automerge";
 import { Repo } from "@automerge/automerge-repo";
 import { Editor, getSchema } from "@tiptap/core";
+import {
+  Bold,
+  Code,
+  Heading2,
+  Heading3,
+  Italic,
+  List,
+  ListOrdered,
+  ListTodo,
+  Quote,
+  Redo2,
+  Strikethrough,
+  Undo2,
+  type LucideIcon,
+} from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { DOMProps } from "expo/dom";
 import {
@@ -22,11 +37,14 @@ type Props = {
   seed: string;
   /** The server's latest change sequence; a move means there is something to pull. */
   head: number;
-  dark: boolean;
+  title: string;
+  /** The app's palette, so the sheet matches the screens around it. */
+  colors: { dark: boolean; background: string; foreground: string; card: string; muted: string; mutedForeground: string; accent: string; margin: string; hairline: string; ring: string };
   pull: (after: number) => Promise<{ sequence: number; data: string }[]>;
   push: (changes: string[]) => Promise<number[]>;
   project: (sequence: number, html: string) => Promise<boolean>;
   onStatus: (status: SaveStatus, message: string) => Promise<void>;
+  onTitle: (title: string) => Promise<void>;
   dom?: DOMProps;
 };
 
@@ -156,79 +174,137 @@ export default function NoteEditor(props: Props) {
   }, [props.head]);
 
   const chain = () => editor!.chain().focus();
-  const tools: { label: string; active: string | [string, object]; run: () => void }[] = [
-    { label: "B", active: "bold", run: () => chain().toggleBold().run() },
-    { label: "I", active: "italic", run: () => chain().toggleItalic().run() },
-    { label: "S", active: "strike", run: () => chain().toggleStrike().run() },
-    { label: "H2", active: ["heading", { level: 2 }], run: () => chain().toggleHeading({ level: 2 }).run() },
-    { label: "H3", active: ["heading", { level: 3 }], run: () => chain().toggleHeading({ level: 3 }).run() },
-    { label: "•", active: "bulletList", run: () => chain().toggleBulletList().run() },
-    { label: "1.", active: "orderedList", run: () => chain().toggleOrderedList().run() },
-    { label: "☐", active: "taskList", run: () => chain().toggleTaskList().run() },
-    { label: "❝", active: "blockquote", run: () => chain().toggleBlockquote().run() },
-    { label: "</>", active: "codeBlock", run: () => chain().toggleCodeBlock().run() },
+  const tools: { label: string; icon: LucideIcon; active?: string | [string, object]; run: () => void }[] = [
+    { label: "Bold", icon: Bold, active: "bold", run: () => chain().toggleBold().run() },
+    { label: "Italic", icon: Italic, active: "italic", run: () => chain().toggleItalic().run() },
+    { label: "Strikethrough", icon: Strikethrough, active: "strike", run: () => chain().toggleStrike().run() },
+    { label: "Heading", icon: Heading2, active: ["heading", { level: 2 }], run: () => chain().toggleHeading({ level: 2 }).run() },
+    { label: "Subheading", icon: Heading3, active: ["heading", { level: 3 }], run: () => chain().toggleHeading({ level: 3 }).run() },
+    { label: "Checklist", icon: ListTodo, active: "taskList", run: () => chain().toggleTaskList().run() },
+    { label: "Bulleted list", icon: List, active: "bulletList", run: () => chain().toggleBulletList().run() },
+    { label: "Numbered list", icon: ListOrdered, active: "orderedList", run: () => chain().toggleOrderedList().run() },
+    { label: "Quote", icon: Quote, active: "blockquote", run: () => chain().toggleBlockquote().run() },
+    { label: "Code", icon: Code, active: "codeBlock", run: () => chain().toggleCodeBlock().run() },
+    { label: "Undo", icon: Undo2, run: () => chain().undo().run() },
+    { label: "Redo", icon: Redo2, run: () => chain().redo().run() },
   ];
+  const c = props.colors;
+  const vars = `:root{--bg:${c.card};--fg:${c.foreground};--muted:${c.muted};--muted-fg:${c.mutedForeground};--accent:${c.accent};--margin:${c.margin};--hairline:${c.hairline};--ring:${c.ring};color-scheme:${c.dark ? "dark" : "light"}}`;
 
   return (
-    <div className={props.dark ? "dark" : ""}>
-      <style>{styles}</style>
+    <div>
+      <style>{vars + styles}</style>
+      <div className="sheet">
+        <Title value={props.title} onCommit={(title) => void props.onTitle(title)} />
+        <div ref={element} />
+      </div>
       {editor && (
-        <div className="toolbar">
+        <div className="toolbar" role="toolbar" aria-label="Formatting">
           {tools.map((tool) => {
-            const active = Array.isArray(tool.active) ? editor.isActive(...tool.active) : editor.isActive(tool.active);
+            const active = tool.active ? (Array.isArray(tool.active) ? editor.isActive(...tool.active) : editor.isActive(tool.active)) : false;
             return (
               <button
                 key={tool.label}
                 type="button"
+                aria-label={tool.label}
+                aria-pressed={active}
                 className={active ? "active" : ""}
                 // Keep the selection: a tap would otherwise blur the editor first.
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={tool.run}
               >
-                {tool.label}
+                <tool.icon size={19} strokeWidth={active ? 2.4 : 1.9} />
               </button>
             );
           })}
         </div>
       )}
-      <div ref={element} className="sheet" />
     </div>
   );
 }
 
+/** The note's title, written in the sheet like on the web; saved when typing pauses or the field is left. */
+function Title({ value, onCommit }: { value: string; onCommit: (title: string) => void }) {
+  const ref = useRef<HTMLTextAreaElement>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const fit = () => {
+    const el = ref.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${el.scrollHeight}px`;
+  };
+  // Take a rename from elsewhere unless this field is being typed in.
+  useEffect(() => {
+    const el = ref.current;
+    if (el && document.activeElement !== el && el.value !== value) el.value = value;
+    fit();
+  }, [value]);
+  const commit = () => {
+    clearTimeout(timer.current);
+    onCommit(ref.current?.value.trim() ?? "");
+  };
+  return (
+    <textarea
+      ref={ref}
+      className="title"
+      rows={1}
+      defaultValue={value}
+      placeholder="Untitled"
+      maxLength={200}
+      aria-label="Title"
+      onInput={() => {
+        fit();
+        clearTimeout(timer.current);
+        timer.current = setTimeout(commit, 800);
+      }}
+      onBlur={commit}
+      onKeyDown={(event) => {
+        if (event.key === "Enter") {
+          event.preventDefault();
+          (event.currentTarget.parentElement?.querySelector(".tiptap") as HTMLElement | null)?.focus();
+        }
+      }}
+    />
+  );
+}
+
 const styles = `
-  :root { color-scheme: light dark; }
-  html, body { margin: 0; padding: 0; }
-  body { font: 17px/1.6 Georgia, "Iowan Old Style", serif; background: #f4f4f2; color: #1f2124; -webkit-text-size-adjust: 100%; }
-  body:has(.dark) { background: #1a1b1e; color: #ececea; }
-  .toolbar { position: sticky; top: 0; z-index: 1; display: flex; gap: 4px; overflow-x: auto; padding: 8px 12px; border-bottom: 1px solid rgba(127,127,127,.2); background-color: #f4f4f2; }
-  .dark .toolbar { background-color: #1a1b1e; }
-  .toolbar button { flex: none; min-width: 38px; height: 34px; border: 0; border-radius: 8px; background: transparent; color: inherit; font: 600 15px system-ui, sans-serif; }
-  .toolbar button.active { background: rgba(127,127,127,.22); }
-  .sheet { padding: 12px 18px 50vh; }
-  .tiptap { outline: none; min-height: 50vh; }
+  html, body { margin: 0; padding: 0; background: var(--bg); color: var(--fg); -webkit-text-size-adjust: 100%; -webkit-tap-highlight-color: transparent; }
+  body { font: 17px/1.75 "Literata", Georgia, "Iowan Old Style", serif; }
+  .sheet { position: relative; min-height: 100vh; box-sizing: border-box; padding: 28px 22px 140px 46px; }
+  /* A faint margin rule, as on the web; title and body sit to its right. */
+  .sheet::before { content: ""; position: absolute; top: 0; bottom: 0; left: 26px; width: 1px; background: var(--margin); }
+  .title { display: block; width: 100%; box-sizing: border-box; resize: none; overflow: hidden; border: 0; outline: none; padding: 0; margin: 0 0 18px; background: transparent; color: var(--fg); font: 600 30px/1.2 "Literata", Georgia, serif; letter-spacing: -0.02em; }
+  .title::placeholder { color: var(--muted-fg); opacity: .6; }
+  .toolbar { position: fixed; left: 12px; right: 12px; bottom: 12px; z-index: 2; display: flex; gap: 2px; overflow-x: auto; padding: 6px; border: 1px solid var(--hairline); border-radius: 20px; background: var(--bg); box-shadow: 0 6px 16px rgba(23,18,15,.18); scrollbar-width: none; }
+  .toolbar::-webkit-scrollbar { display: none; }
+  .toolbar button { flex: none; display: grid; place-items: center; width: 42px; height: 42px; border: 0; border-radius: 12px; background: transparent; color: var(--muted-fg); padding: 0; }
+  .toolbar button.active { background: var(--fg); color: var(--bg); }
+  .tiptap { outline: none; min-height: 50vh; caret-color: var(--accent); }
   .tiptap > :first-child { margin-top: 0; }
-  .tiptap p { margin: 0 0 .7em; }
-  .tiptap h2 { font-size: 1.45em; line-height: 1.25; margin: 1.2em 0 .4em; }
-  .tiptap h3 { font-size: 1.2em; margin: 1.1em 0 .4em; }
+  .tiptap p { margin: 0 0 .75em; }
+  .tiptap h2 { font-size: 1.45em; line-height: 1.3; margin: 1.3em 0 .45em; letter-spacing: -0.01em; }
+  .tiptap h3 { font-size: 1.2em; line-height: 1.35; margin: 1.2em 0 .4em; }
   .tiptap h4 { font-size: 1.05em; margin: 1em 0 .4em; }
-  .tiptap ul, .tiptap ol { padding-left: 1.4em; margin: 0 0 .7em; }
+  .tiptap ul, .tiptap ol { padding-left: 1.3em; margin: 0 0 .75em; }
   .tiptap li p { margin: 0; }
-  .tiptap li::marker { color: #c8453d; }
-  .tiptap ul[data-type="taskList"] { list-style: none; padding-left: .2em; }
-  .tiptap ul[data-type="taskList"] li { display: flex; gap: .5em; align-items: flex-start; }
-  .tiptap ul[data-type="taskList"] li > label { margin-top: .3em; }
+  .tiptap li::marker { color: var(--muted-fg); }
+  .tiptap ul[data-type="taskList"] { list-style: none; padding-left: 0; }
+  .tiptap ul[data-type="taskList"] li { display: flex; gap: .6em; align-items: flex-start; }
+  .tiptap ul[data-type="taskList"] li > label { margin-top: .32em; }
+  .tiptap ul[data-type="taskList"] input[type="checkbox"] { width: 1.05em; height: 1.05em; accent-color: var(--fg); }
   .tiptap ul[data-type="taskList"] li > div { flex: 1; }
-  .tiptap ul[data-type="taskList"] li[data-checked="true"] > div { text-decoration: line-through; opacity: .6; }
-  .tiptap blockquote { margin: 0 0 .7em; padding-left: 1em; border-left: 3px solid #c8453d; opacity: .85; }
-  .tiptap a { color: #c8453d; }
-  .tiptap hr { border: 0; border-top: 1px solid rgba(127,127,127,.35); margin: 1.5em 0; }
-  .tiptap pre { background: rgba(127,127,127,.14); border-radius: 8px; padding: .8em 1em; overflow-x: auto; font: 14px/1.5 ui-monospace, monospace; }
-  .tiptap code { font-family: ui-monospace, monospace; font-size: .9em; }
-  .tiptap img { max-width: 100%; height: auto; }
-  .tiptap table { border-collapse: collapse; width: 100%; margin: 0 0 .7em; }
-  .tiptap td, .tiptap th { border: 1px solid rgba(127,127,127,.35); padding: .3em .5em; vertical-align: top; }
-  .tiptap mark { background: #f6e27a; color: #1f2124; }
-  .tiptap img.emoji, .tiptap [data-emoji] img { width: 1.2em; height: 1.2em; vertical-align: -0.2em; }
-  .tiptap p.is-editor-empty:first-child::before { content: attr(data-placeholder); float: left; height: 0; pointer-events: none; opacity: .45; }
+  .tiptap ul[data-type="taskList"] li[data-checked="true"] > div { text-decoration: line-through; color: var(--muted-fg); }
+  .tiptap blockquote { margin: 0 0 .75em; padding-left: 1em; border-left: 3px solid var(--margin); color: var(--muted-fg); }
+  .tiptap a { color: var(--ring); }
+  .tiptap hr { border: 0; border-top: 1px solid var(--hairline); margin: 1.6em 0; }
+  .tiptap pre { background: var(--muted); border-radius: 12px; padding: .8em 1em; overflow-x: auto; font: 14px/1.55 ui-monospace, monospace; }
+  .tiptap code { font-family: ui-monospace, monospace; font-size: .88em; background: var(--muted); border-radius: 4px; padding: .1em .3em; }
+  .tiptap pre code { background: none; padding: 0; }
+  .tiptap img { max-width: 100%; height: auto; border-radius: 8px; }
+  .tiptap table { border-collapse: collapse; width: 100%; margin: 0 0 .75em; font-size: .92em; }
+  .tiptap td, .tiptap th { border: 1px solid var(--hairline); padding: .35em .5em; vertical-align: top; }
+  .tiptap mark { background: #f6e7a8; color: #1f2124; border-radius: 2px; }
+  .tiptap [data-emoji] img, .tiptap img[data-emoji] { width: 1.2em; height: 1.2em; vertical-align: -0.2em; }
+  .tiptap p.is-editor-empty:first-child::before { content: attr(data-placeholder); float: left; height: 0; pointer-events: none; color: var(--muted-fg); opacity: .6; }
 `;

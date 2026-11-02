@@ -1,71 +1,82 @@
 import "~/lib/crypto";
+import {
+  InstrumentSans_400Regular,
+  InstrumentSans_500Medium,
+  InstrumentSans_600SemiBold,
+  InstrumentSans_700Bold,
+} from "@expo-google-fonts/instrument-sans";
+import { Literata_400Regular, Literata_500Medium, Literata_600SemiBold } from "@expo-google-fonts/literata";
+import { useFonts } from "expo-font";
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
 import { useEffect } from "react";
-import { useColorScheme } from "react-native";
+import { Overlays } from "~/components/overlays";
 import { SessionProvider, useSession } from "~/lib/session";
-import { usePalette } from "~/lib/theme";
+import { fonts, loadThemeMode, useAppColorScheme, useTheme } from "~/lib/theme";
 import { WorkspaceProvider } from "~/lib/workspace";
 
 void SplashScreen.preventAutoHideAsync();
+void loadThemeMode();
 
 export default function RootLayout() {
-  const scheme = useColorScheme();
-  const palette = usePalette();
+  const scheme = useAppColorScheme();
+  const theme = useTheme();
+  const [fontsLoaded] = useFonts({
+    [fonts.sans]: InstrumentSans_400Regular,
+    [fonts.sansMedium]: InstrumentSans_500Medium,
+    [fonts.sansSemiBold]: InstrumentSans_600SemiBold,
+    [fonts.sansBold]: InstrumentSans_700Bold,
+    [fonts.serif]: Literata_400Regular,
+    [fonts.serifMedium]: Literata_500Medium,
+    [fonts.serifSemiBold]: Literata_600SemiBold,
+  });
   const base = scheme === "dark" ? DarkTheme : DefaultTheme;
+  if (!fontsLoaded) return null;
+
   return (
     <ThemeProvider
-      value={{
-        ...base,
-        colors: {
-          ...base.colors,
-          background: palette.background,
-          card: palette.background,
-          text: palette.text,
-          primary: palette.accent,
-          border: palette.border,
-        },
-      }}
+      value={{ ...base, colors: { ...base.colors, primary: theme.accent, background: theme.background, card: theme.card, text: theme.foreground, border: theme.hairline } }}
     >
+      <StatusBar style={scheme === "dark" ? "light" : "dark"} />
       <SessionProvider>
-        <Routes />
+        <RootStack />
       </SessionProvider>
-      <StatusBar style="auto" />
+      <Overlays />
     </ThemeProvider>
   );
 }
 
-function Routes() {
+const sheetOptions = {
+  presentation: "formSheet",
+  sheetGrabberVisible: true,
+  sheetCornerRadius: 24,
+  sheetExpandsWhenScrolledToEdge: true,
+  sheetInitialDetentIndex: 0,
+  sheetLargestUndimmedDetentIndex: "none",
+} as const;
+
+function RootStack() {
   const { status } = useSession();
+  const theme = useTheme();
   useEffect(() => {
     if (status !== "loading") void SplashScreen.hideAsync();
   }, [status]);
   if (status === "loading") return null;
+  const sheet = { ...sheetOptions, contentStyle: { backgroundColor: theme.card } };
 
   return (
     // Keyed so signing out drops the previous account's notes.
     <WorkspaceProvider key={status}>
-      <Stack
-        screenOptions={{
-          headerShadowVisible: false,
-          headerBackButtonDisplayMode: "minimal",
-        }}
-      >
+      <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: theme.background } }}>
         <Stack.Protected guard={status === "signedIn"}>
-          <Stack.Screen
-            name="index"
-            options={{ title: "Notes", headerLargeTitle: true }}
-          />
-          <Stack.Screen name="folder/[id]" options={{ title: "" }} />
-          <Stack.Screen name="note/[id]" options={{ title: "" }} />
-          <Stack.Screen
-            name="search"
-            options={{ title: "Search", presentation: "modal" }}
-          />
+          <Stack.Screen name="(tabs)" />
+          <Stack.Screen name="note/[id]" />
+          <Stack.Screen name="name" options={{ ...sheet, sheetAllowedDetents: [0.45, 1] }} />
+          <Stack.Screen name="account" options={{ ...sheet, sheetAllowedDetents: [0.6, 1] }} />
         </Stack.Protected>
         <Stack.Protected guard={status === "signedOut"}>
-          <Stack.Screen name="sign-in" options={{ headerShown: false }} />
+          <Stack.Screen name="sign-in" />
         </Stack.Protected>
       </Stack>
     </WorkspaceProvider>

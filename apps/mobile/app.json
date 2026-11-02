@@ -54,6 +54,15 @@
         "projectId": "44c64c1d-97a2-46a7-a965-915124826e54"
       }
     },
-    "owner": "retr0265"
+    "owner": "retr0265",
+    "runtimeVersion": {
+      "policy": "fingerprint"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/44c64c1d-97a2-46a7-a965-915124826e54",
+      "enabled": true,
+      "checkAutomatically": "ON_LOAD",
+      "fallbackToCacheTimeout": 0
+    }
   }
 }
