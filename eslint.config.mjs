@@ -14,6 +14,8 @@ const eslintConfig = defineConfig([
     "next-env.d.ts",
     "apps/*/out/**",
     "apps/*/dist/**",
+    // CommonJS, as Metro loads it.
+    "apps/mobile/metro.config.js",
   ]),
 ]);
 

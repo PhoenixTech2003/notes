@@ -6,7 +6,7 @@
       "framework": "nextjs",
       "installCommand": "pnpm install --frozen-lockfile --filter notes",
       "buildCommand": "pnpm exec convex deploy --cmd 'pnpm build' --cmd-url-env-var-name NEXT_PUBLIC_CONVEX_URL",
-      "ignoreCommand": "git diff --quiet HEAD^ HEAD -- . ':(exclude)apps/desktop' ':(exclude)docs' ':(exclude)*.md'"
+      "ignoreCommand": "git diff --quiet HEAD^ HEAD -- . ':(exclude)apps/desktop' ':(exclude)apps/mobile' ':(exclude)docs' ':(exclude)*.md'"
     }
   },
   "rewrites": [
