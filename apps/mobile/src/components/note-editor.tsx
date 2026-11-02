@@ -3,23 +3,10 @@
 import * as A from "@automerge/automerge";
 import { Repo } from "@automerge/automerge-repo";
 import { Editor, getSchema } from "@tiptap/core";
-import {
-  Bold,
-  Code,
-  Heading2,
-  Heading3,
-  Italic,
-  List,
-  ListOrdered,
-  ListTodo,
-  Quote,
-  Redo2,
-  Strikethrough,
-  Undo2,
-  type LucideIcon,
-} from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import type { DOMProps } from "expo/dom";
+import { useDOMImperativeHandle, type DOMImperativeFactory, type DOMProps } from "expo/dom";
+import type { JSONValue } from "expo/build/dom/dom.types";
+import type { Ref } from "react";
 import {
   automergeExtension,
   editorAdapter,
@@ -29,8 +16,13 @@ import {
 } from "@/app/(workspace)/notes/[noteId]/_components/automerge-editor";
 import { editorExtensions } from "@/app/(workspace)/notes/[noteId]/_components/editor-extensions";
 import { fromBase64, toBase64 } from "~/lib/bytes";
+import { COMMANDS, type Command } from "~/lib/editor-commands";
 
 export type SaveStatus = "saved" | "saving" | "error";
+
+export interface EditorRef extends DOMImperativeFactory {
+  run: (...args: JSONValue[]) => void;
+}
 
 type Props = {
   /** The note's seed HTML: every device builds the same initial history from it. */
@@ -45,6 +37,9 @@ type Props = {
   project: (sequence: number, html: string) => Promise<boolean>;
   onStatus: (status: SaveStatus, message: string) => Promise<void>;
   onTitle: (title: string) => Promise<void>;
+  /** The commands active at the cursor, whenever they change. */
+  onActive: (commands: Command[]) => Promise<void>;
+  ref?: Ref<EditorRef>;
   dom?: DOMProps;
 };
 
@@ -54,7 +49,7 @@ type Props = {
  * app's `openNoteDocument` does: pull first, upload only what the server
  * lacks, then publish the derived HTML for previews and search.
  */
-export default function NoteEditor(props: Props) {
+export default function NoteEditor({ ref, ...props }: Props) {
   const element = useRef<HTMLDivElement>(null);
   const latest = useRef(props);
   useEffect(() => {
@@ -62,7 +57,6 @@ export default function NoteEditor(props: Props) {
   });
   const scheduleRef = useRef<() => void>(() => {});
   const [editor, setEditor] = useState<Editor | null>(null);
-  const [, setTick] = useState(0);
 
   useEffect(() => {
     let stopped = false;
@@ -151,7 +145,13 @@ export default function NoteEditor(props: Props) {
           extensions: [...editorExtensions, automergeExtension(handle)],
           editorProps: { attributes: { class: "tiptap", spellcheck: "true" } },
         });
-        created.on("transaction", () => setTick((tick) => tick + 1));
+        let reported = "";
+        created.on("transaction", ({ editor }) => {
+          const active = COMMANDS.filter((command) => isActive(editor, command));
+          if (active.join() === reported) return;
+          reported = active.join();
+          void latest.current.onActive(active).catch(() => {});
+        });
         handle.on("change", schedule);
         setEditor(created);
         void sync();
@@ -173,21 +173,16 @@ export default function NoteEditor(props: Props) {
     scheduleRef.current();
   }, [props.head]);
 
-  const chain = () => editor!.chain().focus();
-  const tools: { label: string; icon: LucideIcon; active?: string | [string, object]; run: () => void }[] = [
-    { label: "Bold", icon: Bold, active: "bold", run: () => chain().toggleBold().run() },
-    { label: "Italic", icon: Italic, active: "italic", run: () => chain().toggleItalic().run() },
-    { label: "Strikethrough", icon: Strikethrough, active: "strike", run: () => chain().toggleStrike().run() },
-    { label: "Heading", icon: Heading2, active: ["heading", { level: 2 }], run: () => chain().toggleHeading({ level: 2 }).run() },
-    { label: "Subheading", icon: Heading3, active: ["heading", { level: 3 }], run: () => chain().toggleHeading({ level: 3 }).run() },
-    { label: "Checklist", icon: ListTodo, active: "taskList", run: () => chain().toggleTaskList().run() },
-    { label: "Bulleted list", icon: List, active: "bulletList", run: () => chain().toggleBulletList().run() },
-    { label: "Numbered list", icon: ListOrdered, active: "orderedList", run: () => chain().toggleOrderedList().run() },
-    { label: "Quote", icon: Quote, active: "blockquote", run: () => chain().toggleBlockquote().run() },
-    { label: "Code", icon: Code, active: "codeBlock", run: () => chain().toggleCodeBlock().run() },
-    { label: "Undo", icon: Undo2, run: () => chain().undo().run() },
-    { label: "Redo", icon: Redo2, run: () => chain().redo().run() },
-  ];
+  useDOMImperativeHandle(
+    ref as Ref<EditorRef>,
+    () => ({
+      run(command: JSONValue) {
+        if (editor && COMMANDS.includes(command as Command)) run(editor, command as Command);
+      },
+    }),
+    [editor],
+  );
+
   const c = props.colors;
   const vars = `:root{--bg:${c.card};--fg:${c.foreground};--muted:${c.muted};--muted-fg:${c.mutedForeground};--accent:${c.accent};--margin:${c.margin};--hairline:${c.hairline};--ring:${c.ring};color-scheme:${c.dark ? "dark" : "light"}}`;
 
@@ -198,29 +193,33 @@ export default function NoteEditor(props: Props) {
         <Title value={props.title} onCommit={(title) => void props.onTitle(title)} />
         <div ref={element} />
       </div>
-      {editor && (
-        <div className="toolbar" role="toolbar" aria-label="Formatting">
-          {tools.map((tool) => {
-            const active = tool.active ? (Array.isArray(tool.active) ? editor.isActive(...tool.active) : editor.isActive(tool.active)) : false;
-            return (
-              <button
-                key={tool.label}
-                type="button"
-                aria-label={tool.label}
-                aria-pressed={active}
-                className={active ? "active" : ""}
-                // Keep the selection: a tap would otherwise blur the editor first.
-                onMouseDown={(event) => event.preventDefault()}
-                onClick={tool.run}
-              >
-                <tool.icon size={19} strokeWidth={active ? 2.4 : 1.9} />
-              </button>
-            );
-          })}
-        </div>
-      )}
     </div>
   );
+}
+
+function isActive(editor: Editor, command: Command) {
+  if (command === "undo" || command === "redo") return false;
+  if (command === "heading2") return editor.isActive("heading", { level: 2 });
+  if (command === "heading3") return editor.isActive("heading", { level: 3 });
+  return editor.isActive(command);
+}
+
+function run(editor: Editor, command: Command) {
+  const chain = editor.chain().focus();
+  ({
+    bold: () => chain.toggleBold(),
+    italic: () => chain.toggleItalic(),
+    strike: () => chain.toggleStrike(),
+    heading2: () => chain.toggleHeading({ level: 2 }),
+    heading3: () => chain.toggleHeading({ level: 3 }),
+    taskList: () => chain.toggleTaskList(),
+    bulletList: () => chain.toggleBulletList(),
+    orderedList: () => chain.toggleOrderedList(),
+    blockquote: () => chain.toggleBlockquote(),
+    codeBlock: () => chain.toggleCodeBlock(),
+    undo: () => chain.undo(),
+    redo: () => chain.redo(),
+  })[command]().run();
 }
 
 /** The note's title, written in the sheet like on the web; saved when typing pauses or the field is left. */
@@ -271,15 +270,11 @@ function Title({ value, onCommit }: { value: string; onCommit: (title: string) =
 const styles = `
   html, body { margin: 0; padding: 0; background: var(--bg); color: var(--fg); -webkit-text-size-adjust: 100%; -webkit-tap-highlight-color: transparent; }
   body { font: 17px/1.75 "Literata", Georgia, "Iowan Old Style", serif; }
-  .sheet { position: relative; min-height: 100vh; box-sizing: border-box; padding: 28px 22px 140px 46px; }
+  .sheet { position: relative; min-height: 100vh; box-sizing: border-box; padding: 28px 22px 48px 46px; }
   /* A faint margin rule, as on the web; title and body sit to its right. */
   .sheet::before { content: ""; position: absolute; top: 0; bottom: 0; left: 26px; width: 1px; background: var(--margin); }
   .title { display: block; width: 100%; box-sizing: border-box; resize: none; overflow: hidden; border: 0; outline: none; padding: 0; margin: 0 0 18px; background: transparent; color: var(--fg); font: 600 30px/1.2 "Literata", Georgia, serif; letter-spacing: -0.02em; }
   .title::placeholder { color: var(--muted-fg); opacity: .6; }
-  .toolbar { position: fixed; left: 12px; right: 12px; bottom: 12px; z-index: 2; display: flex; gap: 2px; overflow-x: auto; padding: 6px; border: 1px solid var(--hairline); border-radius: 20px; background: var(--bg); box-shadow: 0 6px 16px rgba(23,18,15,.18); scrollbar-width: none; }
-  .toolbar::-webkit-scrollbar { display: none; }
-  .toolbar button { flex: none; display: grid; place-items: center; width: 42px; height: 42px; border: 0; border-radius: 12px; background: transparent; color: var(--muted-fg); padding: 0; }
-  .toolbar button.active { background: var(--fg); color: var(--bg); }
   .tiptap { outline: none; min-height: 50vh; caret-color: var(--accent); }
   .tiptap > :first-child { margin-top: 0; }
   .tiptap p { margin: 0 0 .75em; }

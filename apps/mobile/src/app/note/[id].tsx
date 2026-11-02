@@ -1,15 +1,23 @@
 import { useConvex, useQuery } from "convex/react";
 import { router, useLocalSearchParams } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
-import { ChevronLeft, ExternalLink, FileX, MoreHorizontal } from "lucide-react-native";
+import {
+  ChevronLeft,
+  ExternalLink,
+  FileX,
+  MoreHorizontal,
+} from "lucide-react-native";
 import { useCallback, useRef, useState, type ReactNode } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
+import { KeyboardAvoidingView, useKeyboardState } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
 import { getTemplate } from "@/lib/templates";
 import { Brainstorm } from "~/components/brainstorm";
-import NoteEditor, { type SaveStatus } from "~/components/note-editor";
+import { EditorToolbar } from "~/components/editor-toolbar";
+import NoteEditor, { type EditorRef, type SaveStatus } from "~/components/note-editor";
+import type { Command } from "~/lib/editor-commands";
 import { Button, Caption, EmptyState, Text } from "~/components/ui";
 import { fromBase64, toBase64 } from "~/lib/bytes";
 import { env } from "~/lib/env";
@@ -25,7 +33,15 @@ export default function NoteScreen() {
   if (!note || note.deleted || !isLive(folders, note.folderId))
     return (
       <Frame>
-        {!ready ? <ActivityIndicator style={{ marginTop: 48 }} /> : <EmptyState icon={FileX} title="This note is gone" body="It may have been deleted on another device." />}
+        {!ready ? (
+          <ActivityIndicator style={{ marginTop: 48 }} />
+        ) : (
+          <EmptyState
+            icon={FileX}
+            title="This note is gone"
+            body="It may have been deleted on another device."
+          />
+        )}
       </Frame>
     );
 
@@ -44,7 +60,17 @@ export default function NoteScreen() {
             icon={ExternalLink}
             title={note.title || template.name}
             body={`${template.name} forms are filled in and downloaded as PDFs on the web.`}
-            action={<Button label="Open on the web" icon={ExternalLink} onPress={() => void WebBrowser.openBrowserAsync(`${env.webUrl}/notes/${note.id}`)} />}
+            action={
+              <Button
+                label="Open on the web"
+                icon={ExternalLink}
+                onPress={() =>
+                  void WebBrowser.openBrowserAsync(
+                    `${env.webUrl}/notes/${note.id}`,
+                  )
+                }
+              />
+            }
           />
         </View>
       </Frame>
@@ -53,7 +79,15 @@ export default function NoteScreen() {
 }
 
 /** The note page's own top bar: back, where the note lives, its save state and its menu. */
-function Frame({ note, status, children }: { note?: Note; status?: ReactNode; children: ReactNode }) {
+function Frame({
+  note,
+  status,
+  children,
+}: {
+  note?: Note;
+  status?: ReactNode;
+  children: ReactNode;
+}) {
   const insets = useSafeAreaInsets();
   const theme = useTheme();
   const { folders, writeNote } = useWorkspace();
@@ -61,47 +95,84 @@ function Frame({ note, status, children }: { note?: Note; status?: ReactNode; ch
   const menu = () =>
     note &&
     showDialog(note.title || "Untitled", undefined, [
-      { text: "Open on the web", onPress: () => void WebBrowser.openBrowserAsync(`${env.webUrl}/notes/${note.id}`) },
+      {
+        text: "Open on the web",
+        onPress: () =>
+          void WebBrowser.openBrowserAsync(`${env.webUrl}/notes/${note.id}`),
+      },
       {
         text: "Delete",
         style: "destructive",
         onPress: () =>
-          showDialog(`Delete ${note.title || "this note"}?`, "This cannot be undone.", [
-            { text: "Cancel", style: "cancel" },
-            {
-              text: "Delete",
-              style: "destructive",
-              onPress: () => {
-                router.back();
-                writeNote({ id: note.id, deleted: true })
-                  .then(() => showToast("Note deleted"))
-                  .catch(showError);
+          showDialog(
+            `Delete ${note.title || "this note"}?`,
+            "This cannot be undone.",
+            [
+              { text: "Cancel", style: "cancel" },
+              {
+                text: "Delete",
+                style: "destructive",
+                onPress: () => {
+                  router.back();
+                  writeNote({ id: note.id, deleted: true })
+                    .then(() => showToast("Note deleted"))
+                    .catch(showError);
+                },
               },
-            },
-          ]),
+            ],
+          ),
       },
       { text: "Cancel", style: "cancel" },
     ]);
 
   return (
     <View style={{ flex: 1, backgroundColor: theme.card }}>
-      <View style={[styles.bar, { paddingTop: insets.top + 12, borderBottomColor: theme.hairline, backgroundColor: theme.card }]}>
+      <View
+        style={[
+          styles.bar,
+          {
+            paddingTop: insets.top + 12,
+            borderBottomColor: theme.hairline,
+            backgroundColor: theme.card,
+          },
+        ]}
+      >
         <Pressable
-          onPress={() => (router.canGoBack() ? router.back() : router.replace("/"))}
+          onPress={() =>
+            router.canGoBack() ? router.back() : router.replace("/")
+          }
           accessibilityRole="button"
           accessibilityLabel="Back"
           hitSlop={8}
-          style={({ pressed }) => [styles.square, { borderColor: theme.controlBorder, backgroundColor: theme.card, opacity: pressed ? 0.7 : 1 }]}
+          style={({ pressed }) => [
+            styles.square,
+            {
+              borderColor: theme.controlBorder,
+              backgroundColor: theme.card,
+              opacity: pressed ? 0.7 : 1,
+            },
+          ]}
         >
           <ChevronLeft size={20} color={theme.foreground} />
         </Pressable>
         <View style={{ flex: 1, minWidth: 0 }}>
           {note && (
             <>
-              <Caption numberOfLines={1} style={{ fontSize: 10, letterSpacing: 2, textTransform: "uppercase", color: theme.accent }}>
+              <Caption
+                numberOfLines={1}
+                style={{
+                  fontSize: 10,
+                  letterSpacing: 2,
+                  textTransform: "uppercase",
+                  color: theme.accent,
+                }}
+              >
                 {template?.name ?? "Note"}
               </Caption>
-              <Text numberOfLines={1} style={{ fontFamily: fonts.sansSemiBold, fontSize: 15 }}>
+              <Text
+                numberOfLines={1}
+                style={{ fontFamily: fonts.sansSemiBold, fontSize: 15 }}
+              >
                 {folders[note.folderId]?.name ?? ""}
               </Text>
             </>
@@ -114,7 +185,14 @@ function Frame({ note, status, children }: { note?: Note; status?: ReactNode; ch
             accessibilityRole="button"
             accessibilityLabel="Note options"
             hitSlop={8}
-            style={({ pressed }) => [styles.square, { borderColor: theme.controlBorder, backgroundColor: theme.card, opacity: pressed ? 0.7 : 1 }]}
+            style={({ pressed }) => [
+              styles.square,
+              {
+                borderColor: theme.controlBorder,
+                backgroundColor: theme.card,
+                opacity: pressed ? 0.7 : 1,
+              },
+            ]}
           >
             <MoreHorizontal size={20} color={theme.foreground} />
           </Pressable>
@@ -127,11 +205,27 @@ function Frame({ note, status, children }: { note?: Note; status?: ReactNode; ch
 
 function StatusPill({ status }: { status: SaveStatus }) {
   const theme = useTheme();
-  const color = status === "error" ? theme.destructive : status === "saving" ? theme.ochre : theme.mutedForeground;
+  const color =
+    status === "error"
+      ? theme.destructive
+      : status === "saving"
+        ? theme.ochre
+        : theme.mutedForeground;
   return (
     <View style={[styles.pill, { backgroundColor: theme.muted }]}>
-      <View style={[styles.pillDot, { backgroundColor: status === "saved" ? theme.green : color }]} />
-      <Caption style={{ fontFamily: fonts.sansSemiBold, color }}>{status === "saving" ? "Saving" : status === "error" ? "Not saved" : "Saved"}</Caption>
+      <View
+        style={[
+          styles.pillDot,
+          { backgroundColor: status === "saved" ? theme.green : color },
+        ]}
+      />
+      <Caption style={{ fontFamily: fonts.sansSemiBold, color }}>
+        {status === "saving"
+          ? "Saving"
+          : status === "error"
+            ? "Not saved"
+            : "Saved"}
+      </Caption>
     </View>
   );
 }
@@ -143,34 +237,63 @@ function RichText({ note }: { note: Note }) {
   const dark = useAppColorScheme() === "dark";
   const { writeNote } = useWorkspace();
   const remoteId = note.remoteId as Id<"notes">;
-  const head = useQuery(api.note.queries.contentHead, remoteId ? { noteId: remoteId } : "skip") ?? 0;
+  const head =
+    useQuery(
+      api.note.queries.contentHead,
+      remoteId ? { noteId: remoteId } : "skip",
+    ) ?? 0;
   const [seed] = useState(note.content);
   const [status, setStatus] = useState<SaveStatus>("saved");
   const failing = useRef(false);
+  const editor = useRef<EditorRef>(null);
+  const [active, setActive] = useState<Command[]>([]);
+  const insets = useSafeAreaInsets();
+  const keyboardOpen = useKeyboardState((state) => state.isVisible);
+  const onActive = useCallback(
+    async (commands: Command[]) => setActive(commands),
+    [],
+  );
 
   const pull = useCallback(
     async (after: number) =>
-      (await client.query(api.note.queries.contentChanges, { noteId: remoteId, after })).map((row) => ({ sequence: row.sequence, data: toBase64(row.data) })),
+      (
+        await client.query(api.note.queries.contentChanges, {
+          noteId: remoteId,
+          after,
+        })
+      ).map((row) => ({ sequence: row.sequence, data: toBase64(row.data) })),
     [client, remoteId],
   );
   const push = useCallback(
     (changes: string[]) =>
-      client.mutation(api.note.mutations.appendContentChanges, { noteId: remoteId, changes: changes.map((change) => fromBase64(change).buffer as ArrayBuffer) }),
+      client.mutation(api.note.mutations.appendContentChanges, {
+        noteId: remoteId,
+        changes: changes.map(
+          (change) => fromBase64(change).buffer as ArrayBuffer,
+        ),
+      }),
     [client, remoteId],
   );
   const project = useCallback(
-    (sequence: number, html: string) => client.mutation(api.note.mutations.projectContent, { noteId: remoteId, sequence, html }),
+    (sequence: number, html: string) =>
+      client.mutation(api.note.mutations.projectContent, {
+        noteId: remoteId,
+        sequence,
+        html,
+      }),
     [client, remoteId],
   );
   const onStatus = useCallback(async (value: SaveStatus, message: string) => {
     setStatus(value);
     // Retries repeat the error; say it once.
-    if (value === "error" && !failing.current) showToast(message || "Couldn’t save this note", "error");
+    if (value === "error" && !failing.current)
+      showToast(message || "Couldn’t save this note", "error");
     failing.current = value === "error";
   }, []);
   const onTitle = useCallback(
     async (title: string) => {
-      if (title !== note.title) writeNote({ id: note.id, title }).catch(showError);
+      if (title !== note.title)
+        writeNote({ id: note.id, title }).catch(showError);
     },
     [note.id, note.title, writeNote],
   );
@@ -178,18 +301,31 @@ function RichText({ note }: { note: Note }) {
   return (
     <Frame note={note} status={<StatusPill status={status} />}>
       {remoteId ? (
-        <NoteEditor
-          seed={seed}
-          head={head}
-          title={note.title}
-          colors={{ ...theme, dark }}
-          pull={pull}
-          push={push}
-          project={project}
-          onStatus={onStatus}
-          onTitle={onTitle}
-          dom={{ style: { flex: 1, backgroundColor: theme.card }, keyboardDisplayRequiresUserAction: false }}
-        />
+        // The page shrinks to the space above the keyboard, so the caret stays in view and the toolbar sits on the keyboard.
+        <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
+          <NoteEditor
+            ref={editor}
+            seed={seed}
+            head={head}
+            title={note.title}
+            colors={{ ...theme, dark }}
+            pull={pull}
+            push={push}
+            project={project}
+            onStatus={onStatus}
+            onTitle={onTitle}
+            onActive={onActive}
+            dom={{
+              style: { flex: 1, backgroundColor: theme.card },
+              keyboardDisplayRequiresUserAction: false,
+            }}
+          />
+          <EditorToolbar
+            active={active}
+            onRun={(command) => editor.current?.run(command)}
+            bottom={keyboardOpen ? 8 : Math.max(insets.bottom, 12)}
+          />
+        </KeyboardAvoidingView>
       ) : (
         <ActivityIndicator style={{ marginTop: 48 }} />
       )}
@@ -198,8 +334,29 @@ function RichText({ note }: { note: Note }) {
 }
 
 const styles = StyleSheet.create({
-  bar: { flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 16, paddingBottom: 12, borderBottomWidth: StyleSheet.hairlineWidth },
-  square: { width: 44, height: 44, alignItems: "center", justifyContent: "center", borderRadius: 16, borderWidth: 1 },
-  pill: { flexDirection: "row", alignItems: "center", gap: 6, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 6 },
+  bar: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    paddingHorizontal: 16,
+    paddingBottom: 12,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  square: {
+    width: 44,
+    height: 44,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 16,
+    borderWidth: 1,
+  },
+  pill: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
   pillDot: { width: 6, height: 6, borderRadius: 3 },
 });

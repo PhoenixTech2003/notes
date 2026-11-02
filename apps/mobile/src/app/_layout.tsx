@@ -5,12 +5,17 @@ import {
   InstrumentSans_600SemiBold,
   InstrumentSans_700Bold,
 } from "@expo-google-fonts/instrument-sans";
-import { Literata_400Regular, Literata_500Medium, Literata_600SemiBold } from "@expo-google-fonts/literata";
+import {
+  Literata_400Regular,
+  Literata_500Medium,
+  Literata_600SemiBold,
+} from "@expo-google-fonts/literata";
 import { useFonts } from "expo-font";
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
 import { useEffect } from "react";
+import { KeyboardProvider } from "react-native-keyboard-controller";
 import { Overlays } from "~/components/overlays";
 import { SessionProvider, useSession } from "~/lib/session";
 import { fonts, loadThemeMode, useAppColorScheme, useTheme } from "~/lib/theme";
@@ -35,15 +40,27 @@ export default function RootLayout() {
   if (!fontsLoaded) return null;
 
   return (
-    <ThemeProvider
-      value={{ ...base, colors: { ...base.colors, primary: theme.accent, background: theme.background, card: theme.card, text: theme.foreground, border: theme.hairline } }}
-    >
-      <StatusBar style={scheme === "dark" ? "light" : "dark"} />
-      <SessionProvider>
-        <RootStack />
-      </SessionProvider>
-      <Overlays />
-    </ThemeProvider>
+    <KeyboardProvider>
+      <ThemeProvider
+        value={{
+          ...base,
+          colors: {
+            ...base.colors,
+            primary: theme.accent,
+            background: theme.background,
+            card: theme.card,
+            text: theme.foreground,
+            border: theme.hairline,
+          },
+        }}
+      >
+        <StatusBar style={scheme === "dark" ? "light" : "dark"} />
+        <SessionProvider>
+          <RootStack />
+        </SessionProvider>
+        <Overlays />
+      </ThemeProvider>
+    </KeyboardProvider>
   );
 }
 
@@ -63,17 +80,31 @@ function RootStack() {
     if (status !== "loading") void SplashScreen.hideAsync();
   }, [status]);
   if (status === "loading") return null;
-  const sheet = { ...sheetOptions, contentStyle: { backgroundColor: theme.card } };
+  const sheet = {
+    ...sheetOptions,
+    contentStyle: { backgroundColor: theme.card },
+  };
 
   return (
     // Keyed so signing out drops the previous account's notes.
     <WorkspaceProvider key={status}>
-      <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: theme.background } }}>
+      <Stack
+        screenOptions={{
+          headerShown: false,
+          contentStyle: { backgroundColor: theme.background },
+        }}
+      >
         <Stack.Protected guard={status === "signedIn"}>
           <Stack.Screen name="(tabs)" />
           <Stack.Screen name="note/[id]" />
-          <Stack.Screen name="name" options={{ ...sheet, sheetAllowedDetents: [0.45, 1] }} />
-          <Stack.Screen name="account" options={{ ...sheet, sheetAllowedDetents: [0.6, 1] }} />
+          <Stack.Screen
+            name="name"
+            options={{ ...sheet, sheetAllowedDetents: [0.45, 1] }}
+          />
+          <Stack.Screen
+            name="account"
+            options={{ ...sheet, sheetAllowedDetents: [0.6, 1] }}
+          />
         </Stack.Protected>
         <Stack.Protected guard={status === "signedOut"}>
           <Stack.Screen name="sign-in" />
