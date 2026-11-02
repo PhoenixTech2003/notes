@@ -1,8 +1,9 @@
 import * as A from "@automerge/automerge";
 import { Extension } from "@tiptap/core";
 import { DOMParser, DOMSerializer, Schema } from "@tiptap/pm/model";
-import { SchemaAdapter, init, pmNodeToSpans, pmDocFromSpans, type MappedSchemaSpec } from "@automerge/prosemirror";
+import { SchemaAdapter, pmNodeToSpans, pmDocFromSpans, type MappedSchemaSpec } from "@automerge/prosemirror";
 import type { DocHandle } from "@automerge/automerge-repo";
+import { automergeSyncPlugin, loadNote, type SyncHandle } from "./automerge-sync";
 
 export type NoteDocument = { body: string };
 
@@ -74,18 +75,27 @@ export function initialDocument(adapter: SchemaAdapter, html: string) {
 }
 
 export function automergeExtension(handle: DocHandle<NoteDocument>) {
-  let binding: ReturnType<typeof init>;
+  let adapter: SchemaAdapter;
+  const source: SyncHandle = {
+    doc: () => handle.doc()!,
+    change: callback => handle.change(callback),
+    onChange(listener) {
+      const onChange = ({ doc }: { doc?: A.Doc<NoteDocument> }) => { if (doc) listener(doc); };
+      handle.on("change", onChange);
+      return () => { handle.off("change", onChange); };
+    },
+  };
   return Extension.create({
     name: "automerge",
     onBeforeCreate() {
-      binding = init(handle as unknown as Parameters<typeof init>[0], ["body"], { schemaAdapter: editorAdapter(this.editor.schema) });
-      this.editor.schema = binding.schema;
+      adapter = editorAdapter(this.editor.schema);
+      this.editor.schema = adapter.schema;
       // Extension input rules and node views must use the same node/mark types
       // as the document. ProseMirror compares schema types by identity.
-      this.editor.extensionManager.schema = binding.schema;
-      this.editor.options.content = binding.pmDoc.toJSON();
+      this.editor.extensionManager.schema = adapter.schema;
+      this.editor.options.content = loadNote(adapter, source).toJSON();
     },
-    addProseMirrorPlugins() { return [binding.plugin]; },
+    addProseMirrorPlugins() { return [automergeSyncPlugin(adapter, source)]; },
   });
 }
 

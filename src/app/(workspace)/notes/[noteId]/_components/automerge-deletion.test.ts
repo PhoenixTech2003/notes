@@ -6,14 +6,11 @@ import { EditorState, TextSelection } from "@tiptap/pm/state";
 import { history, undo, redo } from "@tiptap/pm/history";
 import { splitBlock } from "@tiptap/pm/commands";
 import { splitListItem } from "@tiptap/pm/schema-list";
-import {
-  pmDocFromSpans,
-  pmNodeToSpans,
-  syncPlugin,
-} from "@automerge/prosemirror";
+import { pmDocFromSpans, pmNodeToSpans } from "@automerge/prosemirror";
 import { Slice, type Node } from "@tiptap/pm/model";
 import { editorExtensions } from "./editor-extensions";
 import { editorAdapter } from "./automerge-editor";
+import { automergeSyncPlugin } from "./automerge-sync";
 
 function editor(content: Record<string, unknown>[]) {
   const adapter = editorAdapter(getSchema(editorExtensions));
@@ -27,13 +24,12 @@ function editor(content: Record<string, unknown>[]) {
     change: (callback: (draft: { body: string }) => void) => {
       doc = A.change(doc, callback);
     },
-    on: () => {},
-    off: () => {},
+    onChange: () => () => {},
   };
   let state = EditorState.create({
     schema: adapter.schema,
     doc: pmDocFromSpans(adapter, A.spans(doc, ["body"])),
-    plugins: [history(), syncPlugin({ adapter, handle, path: ["body"] })],
+    plugins: [history(), automergeSyncPlugin(adapter, handle)],
   });
   const fullDiff = vi.spyOn(adapter, "updateSpansConfig");
   return {
