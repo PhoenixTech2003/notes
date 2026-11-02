@@ -18,7 +18,8 @@ import { editorExtensions } from "@/app/(workspace)/notes/[noteId]/_components/e
 import { fromBase64, toBase64 } from "~/lib/bytes";
 import { COMMANDS, type Command } from "~/lib/editor-commands";
 
-export type SaveStatus = "saved" | "saving" | "error";
+/** `local`: kept on this phone, waiting for a connection to sync. */
+export type SaveStatus = "saved" | "saving" | "error" | "local";
 
 export interface EditorRef extends DOMImperativeFactory {
   run: (...args: JSONValue[]) => void;
@@ -29,6 +30,11 @@ type Props = {
   seed: string;
   /** The server's latest change sequence; a move means there is something to pull. */
   head: number;
+  /** This phone's saved copy of the note's history (base64), if it has one. */
+  saved: string | null;
+  /** Online, and the note exists on the server. */
+  canSync: boolean;
+  persist: (data: string) => Promise<void>;
   title: string;
   /** The app's palette, so the sheet matches the screens around it. */
   colors: { dark: boolean; background: string; foreground: string; card: string; muted: string; mutedForeground: string; accent: string; margin: string; hairline: string; ring: string };
@@ -45,9 +51,10 @@ type Props = {
 
 /**
  * The web app's editor (same extensions, same Automerge binding) in a web
- * view. It keeps the note's history in memory and syncs it the way the web
- * app's `openNoteDocument` does: pull first, upload only what the server
- * lacks, then publish the derived HTML for previews and search.
+ * view. The note's history is saved on the phone, so it opens and takes edits
+ * offline, and syncs the way the web app's `openNoteDocument` does: pull
+ * first, upload only what the server lacks, then publish the derived HTML for
+ * previews and search.
  */
 export default function NoteEditor({ ref, ...props }: Props) {
   const element = useRef<HTMLDivElement>(null);
@@ -69,8 +76,21 @@ export default function NoteEditor({ ref, ...props }: Props) {
     const adapter = editorAdapter(getSchema(editorExtensions));
     const seed = initialDocument(adapter, latest.current.seed);
     const repo = new Repo({ network: [] });
-    const handle = repo.import<NoteDocument>(seed);
+    const saved = latest.current.saved;
+    const handle = repo.import<NoteDocument>(saved ? fromBase64(saved) : seed);
+    // The server's history is rebuilt from the seed on every open; the local
+    // copy holds it too, so only changes the server lacks are uploaded.
     let remote = A.load<NoteDocument>(seed);
+    let persistTimer: ReturnType<typeof setTimeout> | undefined;
+    const persist = () => {
+      clearTimeout(persistTimer);
+      const doc = handle.doc();
+      if (doc) void latest.current.persist(toBase64(A.save(doc).buffer as ArrayBuffer)).catch(() => {});
+    };
+    const persistSoon = () => {
+      clearTimeout(persistTimer);
+      persistTimer = setTimeout(persist, 800);
+    };
 
     const status = (value: SaveStatus, message = "") => void latest.current.onStatus(value, message).catch(() => {});
 
@@ -83,11 +103,18 @@ export default function NoteEditor({ ref, ...props }: Props) {
         sequence = rows[rows.length - 1].sequence;
         pulled = true;
       }
-      if (pulled) handle.update((local) => A.merge(local, A.clone(remote)));
+      if (pulled) {
+        handle.update((local) => A.merge(local, A.clone(remote)));
+        persistSoon();
+      }
     }
 
     async function sync() {
       if (stopped) return;
+      if (!latest.current.canSync) {
+        status(A.getChanges(remote, handle.doc()!).length ? "local" : "saved");
+        return;
+      }
       if (running) {
         again = true;
         return;
@@ -129,14 +156,21 @@ export default function NoteEditor({ ref, ...props }: Props) {
       }
     }
 
+    function changed() {
+      persistSoon();
+      schedule();
+    }
+
     function schedule() {
       clearTimeout(timer);
       timer = setTimeout(() => void sync(), 400);
     }
     scheduleRef.current = schedule;
 
-    // Show the current note, not its seed: pull everything before mounting.
-    void pull()
+    // Show the current note, not its seed: when online, pull before mounting,
+    // but never wait long; offline it opens from this phone's copy.
+    const ready = latest.current.canSync ? Promise.race([pull(), new Promise((done) => setTimeout(done, 3000))]) : Promise.resolve();
+    void ready
       .catch(() => {})
       .then(() => {
         if (stopped || !element.current) return;
@@ -152,17 +186,18 @@ export default function NoteEditor({ ref, ...props }: Props) {
           reported = active.join();
           void latest.current.onActive(active).catch(() => {});
         });
-        handle.on("change", schedule);
+        handle.on("change", changed);
         setEditor(created);
         void sync();
       });
 
     return () => {
       // Hand over anything typed in the last moments before leaving.
+      persist();
       void sync().finally(() => {
         stopped = true;
         clearTimeout(timer);
-        handle.off("change", schedule);
+        handle.off("change", changed);
         created?.destroy();
         void repo.shutdown();
       });
@@ -171,7 +206,7 @@ export default function NoteEditor({ ref, ...props }: Props) {
 
   useEffect(() => {
     scheduleRef.current();
-  }, [props.head]);
+  }, [props.head, props.canSync]);
 
   useDOMImperativeHandle(
     ref as Ref<EditorRef>,

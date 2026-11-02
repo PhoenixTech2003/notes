@@ -4,24 +4,24 @@ import { View } from "react-native";
 import { FolderRow, NoteRow } from "~/components/index-row";
 import { Screen } from "~/components/screen";
 import { Button, Caption, EmptyState, IconButton } from "~/components/ui";
-import { uuid } from "~/lib/crypto";
 import { showDialog, showError } from "~/lib/ui-state";
 import { isLive, useFolderContents, useWorkspace } from "~/lib/workspace";
 
 export default function FolderScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { ready, folders, writeNote } = useWorkspace();
+  const { ready, folders, actions } = useWorkspace();
   const contents = useFolderContents(id);
   const folder = folders[id];
 
-  function newNote(templateKey: string | null) {
-    const noteId = uuid();
-    writeNote({ id: noteId, folderId: id, title: "", templateKey }).catch(showError);
-    router.push({ pathname: "/note/[id]", params: { id: noteId } });
+  function newNote(templateKey?: string) {
+    actions
+      .createNote(id, { templateKey })
+      .then((noteId) => router.push({ pathname: "/note/[id]", params: { id: noteId } }))
+      .catch(showError);
   }
   const add = () =>
     showDialog("Add to this folder", undefined, [
-      { text: "Note", onPress: () => newNote(null) },
+      { text: "Note", onPress: () => newNote() },
       { text: "Brainstorming note", onPress: () => newNote("brainstorming") },
       { text: "Folder", onPress: () => router.push({ pathname: "/name", params: { kind: "folder", parentId: id } }) },
       { text: "Cancel", style: "cancel" },

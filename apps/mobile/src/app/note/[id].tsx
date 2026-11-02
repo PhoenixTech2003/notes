@@ -9,17 +9,24 @@ import {
 } from "lucide-react-native";
 import { useCallback, useRef, useState, type ReactNode } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
-import { KeyboardAvoidingView, useKeyboardState } from "react-native-keyboard-controller";
+import {
+  KeyboardAvoidingView,
+  useKeyboardState,
+} from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
 import { getTemplate } from "@/lib/templates";
 import { Brainstorm } from "~/components/brainstorm";
 import { EditorToolbar } from "~/components/editor-toolbar";
-import NoteEditor, { type EditorRef, type SaveStatus } from "~/components/note-editor";
+import NoteEditor, {
+  type EditorRef,
+  type SaveStatus,
+} from "~/components/note-editor";
 import type { Command } from "~/lib/editor-commands";
 import { Button, Caption, EmptyState, Text } from "~/components/ui";
 import { fromBase64, toBase64 } from "~/lib/bytes";
+import { loadNoteDocument, saveNoteDocument } from "~/lib/note-documents";
 import { env } from "~/lib/env";
 import { fonts, useAppColorScheme, useTheme } from "~/lib/theme";
 import { showDialog, showError, showToast } from "~/lib/ui-state";
@@ -90,7 +97,7 @@ function Frame({
 }) {
   const insets = useSafeAreaInsets();
   const theme = useTheme();
-  const { folders, writeNote } = useWorkspace();
+  const { folders, actions } = useWorkspace();
   const template = getTemplate(note?.templateKey);
   const menu = () =>
     note &&
@@ -114,7 +121,8 @@ function Frame({
                 style: "destructive",
                 onPress: () => {
                   router.back();
-                  writeNote({ id: note.id, deleted: true })
+                  actions
+                    .deleteNote(note.id)
                     .then(() => showToast("Note deleted"))
                     .catch(showError);
                 },
@@ -208,7 +216,7 @@ function StatusPill({ status }: { status: SaveStatus }) {
   const color =
     status === "error"
       ? theme.destructive
-      : status === "saving"
+      : status === "saving" || status === "local"
         ? theme.ochre
         : theme.mutedForeground;
   return (
@@ -224,7 +232,9 @@ function StatusPill({ status }: { status: SaveStatus }) {
           ? "Saving"
           : status === "error"
             ? "Not saved"
-            : "Saved"}
+            : status === "local"
+              ? "On this phone"
+              : "Saved"}
       </Caption>
     </View>
   );
@@ -235,8 +245,13 @@ function RichText({ note }: { note: Note }) {
   const client = useConvex();
   const theme = useTheme();
   const dark = useAppColorScheme() === "dark";
-  const { writeNote } = useWorkspace();
+  const { actions, online } = useWorkspace();
   const remoteId = note.remoteId as Id<"notes">;
+  const [saved] = useState(() => loadNoteDocument(note.id));
+  const persist = useCallback(
+    (data: string) => saveNoteDocument(note.id, data),
+    [note.id],
+  );
   const head =
     useQuery(
       api.note.queries.contentHead,
@@ -293,20 +308,23 @@ function RichText({ note }: { note: Note }) {
   const onTitle = useCallback(
     async (title: string) => {
       if (title !== note.title)
-        writeNote({ id: note.id, title }).catch(showError);
+        actions.updateNote(note.id, { title }).catch(showError);
     },
-    [note.id, note.title, writeNote],
+    [note.id, note.title, actions],
   );
 
   return (
     <Frame note={note} status={<StatusPill status={status} />}>
-      {remoteId ? (
+      {
         // The page shrinks to the space above the keyboard, so the caret stays in view and the toolbar sits on the keyboard.
         <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
           <NoteEditor
             ref={editor}
             seed={seed}
             head={head}
+            saved={saved}
+            canSync={online && !!remoteId}
+            persist={persist}
             title={note.title}
             colors={{ ...theme, dark }}
             pull={pull}
@@ -326,9 +344,7 @@ function RichText({ note }: { note: Note }) {
             bottom={keyboardOpen ? 8 : Math.max(insets.bottom, 12)}
           />
         </KeyboardAvoidingView>
-      ) : (
-        <ActivityIndicator style={{ marginTop: 48 }} />
-      )}
+      }
     </Frame>
   );
 }

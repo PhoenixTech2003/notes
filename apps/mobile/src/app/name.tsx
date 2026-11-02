@@ -1,14 +1,13 @@
 import { router, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
 import { Button, Field, SheetBody, SheetTitle } from "~/components/ui";
-import { uuid } from "~/lib/crypto";
 import { showError } from "~/lib/ui-state";
 import { useWorkspace } from "~/lib/workspace";
 
 /** Create a folder, or rename a folder or a note. */
 export default function NameSheet() {
   const { kind, id, parentId } = useLocalSearchParams<{ kind: "folder" | "note"; id?: string; parentId?: string }>();
-  const { folders, notes, writeFolder, writeNote } = useWorkspace();
+  const { folders, notes, actions } = useWorkspace();
   const current = id ? (kind === "folder" ? folders[id]?.name : notes[id]?.title) : "";
   const [name, setName] = useState(current ?? "");
   const noun = kind === "folder" ? "folder" : "note";
@@ -18,10 +17,10 @@ export default function NameSheet() {
     if (!value) return;
     const write =
       kind === "note"
-        ? writeNote({ id: id!, title: value })
+        ? actions.updateNote(id!, { title: value })
         : id
-          ? writeFolder({ id, name: value })
-          : writeFolder({ id: uuid(), name: value, parentId: parentId ?? null });
+          ? actions.renameFolder(id, value)
+          : actions.createFolder(value, parentId ?? null);
     write.catch(showError);
     router.back();
   };

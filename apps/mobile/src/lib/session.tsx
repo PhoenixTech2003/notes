@@ -1,7 +1,10 @@
 import { ConvexProviderWithAuth, ConvexReactClient } from "convex/react";
 import { createContext, use, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { AppState } from "react-native";
 import * as auth from "./auth";
+import { forgetNoteDocuments } from "./note-documents";
 import { env } from "./env";
+import { forgetWorkspace } from "./workspace";
 
 type Status = "loading" | "signedOut" | "signedIn";
 type Session = {
@@ -29,17 +32,33 @@ function useConvexAuth() {
 /** The stored session (kept in the keychain) and Convex, authenticated with it. */
 export function SessionProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<Status>("loading");
+  // Bumped to make Convex ask for a token again, e.g. once the phone is back online.
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     void auth.loadSession().then((session) => setStatus(session ? "signedIn" : "signedOut"));
   }, []);
 
-  const fetchAccessToken = useCallback(async ({ forceRefreshToken }: { forceRefreshToken: boolean }) => {
-    const token = await auth.convexToken(forceRefreshToken);
-    // No token and no stored session: the session ended elsewhere.
-    if (!token && !(await auth.loadSession())) setStatus("signedOut");
-    return token;
+  useEffect(() => {
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state === "active") setAttempt((value) => value + 1);
+    });
+    return () => subscription.remove();
   }, []);
+
+  const fetchAccessToken = useCallback(
+    async ({ forceRefreshToken }: { forceRefreshToken: boolean }) => {
+      const token = await auth.convexToken(forceRefreshToken);
+      if (token) return token;
+      // No stored session: it ended elsewhere. Otherwise the phone is offline;
+      // it keeps working from its own copy and asks again shortly.
+      if (!(await auth.loadSession())) setStatus("signedOut");
+      else setTimeout(() => setAttempt((value) => value + 1), 5000);
+      return null;
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- a new attempt is a new function, so Convex asks again
+    [attempt],
+  );
 
   const session = useMemo<Session>(
     () => ({
@@ -54,6 +73,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       async signOut() {
         await auth.signOut();
         client.clearAuth();
+        await forgetWorkspace();
+        forgetNoteDocuments();
         setStatus("signedOut");
       },
     }),

@@ -1,130 +1,109 @@
-import { useConvex, useConvexAuth, useQuery } from "convex/react";
-import type { FunctionReturnType } from "convex/server";
+import { useValue } from "@legendapp/state/react";
+import { useConvex, useConvexAuth, useConvexConnectionState, useQuery } from "convex/react";
 import * as SecureStore from "expo-secure-store";
-import { createContext, use, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, use, useEffect, useMemo, useState, type ReactNode } from "react";
+import { AppState } from "react-native";
 import { api } from "@convex/_generated/api";
-import { uuid } from "./crypto";
+import { createWorkspace, type Folder, type Note, type User, type Workspace as Store } from "@/state/workspace";
+import { filePersistence } from "./file-persist";
 
-export type Folder = FunctionReturnType<typeof api.global.queries.syncFolders>["page"][number];
-export type Note = FunctionReturnType<typeof api.global.queries.syncNotes>["page"][number];
-type FolderPatch = Partial<Omit<Folder, "writeId" | "remoteId">> & { id: string };
-type NotePatch = Partial<Omit<Note, "writeId" | "remoteId" | "content" | "revision" | "excerpt">> & { id: string };
+export type { Folder, Note };
 
 type Workspace = {
+  store: Store;
+  user: User;
+  /** Connected to Convex with a valid session. */
+  online: boolean;
+  /** The first download finished, or there is nothing to wait for offline. */
   ready: boolean;
   folders: Record<string, Folder>;
   notes: Record<string, Note>;
-  writeFolder: (patch: FolderPatch) => Promise<void>;
-  writeNote: (patch: NotePatch) => Promise<void>;
+  actions: Store["actions"];
 };
 
 const WorkspaceContext = createContext<Workspace | null>(null);
-// Writes can commit slightly out of timestamp order, so each pull overlaps the last.
-const SYNC_OVERLAP_MS = 10_000;
+const USER_KEY = "notes-user";
 
 export function useWorkspace() {
   return use(WorkspaceContext)!;
 }
 
-const byId = <T extends { id: string }>(rows: T[]) => Object.fromEntries(rows.map((row) => [row.id, row]));
+/** Forgets this phone's copy of the account, e.g. on sign-out. */
+export async function forgetWorkspace() {
+  filePersistence.clear();
+  await SecureStore.deleteItemAsync(USER_KEY).catch(() => {});
+}
 
 /**
- * Folders and note metadata, pulled from the same sync queries the web app's
- * replica uses whenever the server's newest change moves. Writes go straight
- * to the server and show up locally right away.
+ * The web app's local-first replica (src/state/workspace.ts), kept in files
+ * on the phone: it opens from what this phone last saw, works offline with
+ * edits queued as field intents, and syncs through Convex when connected.
  */
-export function WorkspaceProvider({ children }: { children: ReactNode }) {
-  const client = useConvex();
+export function WorkspaceProvider({ children, fallback }: { children: ReactNode; fallback: ReactNode }) {
   const { isAuthenticated } = useConvexAuth();
-  const head = useQuery(api.global.queries.syncHead, isAuthenticated ? {} : "skip");
-  const [folders, setFolders] = useState<Record<string, Folder>>({});
-  const [notes, setNotes] = useState<Record<string, Note>>({});
-  const [ready, setReady] = useState(false);
-  const lastSync = useRef(0);
-  const device = useRef<string | undefined>(undefined);
+  const liveUser = useQuery(api.global.queries.getCurrentUser, isAuthenticated ? {} : "skip");
+  const [stored, setStored] = useState<User | null | undefined>(undefined);
 
   useEffect(() => {
-    void SecureStore.getItemAsync("notes-device").then(async (id) => {
-      device.current = id ?? uuid();
-      if (!id) await SecureStore.setItemAsync("notes-device", device.current);
-    });
+    void SecureStore.getItemAsync(USER_KEY).then((value) => setStored(value ? (JSON.parse(value) as User) : null));
   }, []);
+  // Who is signed in comes from Convex when online, and from this phone's last record of it offline.
+  const user = useMemo<User | null | undefined>(
+    () => (liveUser ? { id: liveUser.id, name: liveUser.name, email: liveUser.email, image: liveUser.image ?? undefined } : stored),
+    [liveUser, stored],
+  );
+  useEffect(() => {
+    if (!liveUser || stored === undefined) return;
+    // Another account on this phone starts from an empty replica.
+    if (stored && stored.id !== liveUser.id) filePersistence.clear();
+    if (!stored || stored.id !== liveUser.id || stored.name !== liveUser.name || stored.email !== liveUser.email)
+      void SecureStore.setItemAsync(USER_KEY, JSON.stringify({ id: liveUser.id, name: liveUser.name, email: liveUser.email, image: liveUser.image ?? undefined }));
+  }, [liveUser, stored]);
+
+  if (!user) return fallback;
+  return (
+    <UserWorkspace key={user.id} user={user} authenticated={isAuthenticated && liveUser?.id === user.id}>
+      {children}
+    </UserWorkspace>
+  );
+}
+
+function UserWorkspace({ user, authenticated, children }: { user: User; authenticated: boolean; children: ReactNode }) {
+  const client = useConvex();
+  const connection = useConvexConnectionState();
+  const [store] = useState(() => createWorkspace(client, user.id));
+  const online = authenticated && connection.isWebSocketConnected;
 
   useEffect(() => {
-    if (head === undefined || head === null) return;
-    let cancelled = false;
-    const since = Math.max(0, lastSync.current - SYNC_OVERLAP_MS);
-    const startedAt = Date.now();
-    async function pullAll<T>(query: typeof api.global.queries.syncFolders | typeof api.global.queries.syncNotes) {
-      const rows: T[] = [];
-      let cursor: string | null = null;
-      do {
-        const page: { page: unknown[]; isDone: boolean; continueCursor: string } = await client.query(query, { since, paginationOpts: { numItems: 100, cursor } });
-        rows.push(...(page.page as T[]));
-        cursor = page.isDone ? null : page.continueCursor;
-      } while (cursor);
-      return rows;
-    }
-    void Promise.all([pullAll<Folder>(api.global.queries.syncFolders), pullAll<Note>(api.global.queries.syncNotes)]).then(
-      ([folderRows, noteRows]) => {
-        if (cancelled) return;
-        setFolders((current) => ({ ...current, ...byId(folderRows) }));
-        setNotes((current) => ({ ...current, ...byId(noteRows) }));
-        lastSync.current = startedAt;
-        setReady(true);
-      },
-      () => {},
-    );
+    store.ready$.set(online);
+    store.online$.set(online);
+    if (online) store.syncNow();
+  }, [store, online]);
+  useEffect(() => {
+    // Coming back to the app pulls what other devices wrote meanwhile.
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state === "active") store.syncNow();
+    });
+    // Activate the synced observables so local writes are queued from the start.
+    store.folders$.get();
+    store.notes$.get();
     return () => {
-      cancelled = true;
+      subscription.remove();
+      store.dispose();
     };
-  }, [client, head]);
+  }, [store]);
 
+  const folders = useValue(store.folders$);
+  const notes = useValue(store.notes$);
+  const loaded = useValue(() => store.folderSync$.isLoaded.get() && store.noteSync$.isLoaded.get());
   const workspace = useMemo<Workspace>(
-    () => ({
-      ready,
-      folders,
-      notes,
-      async writeFolder(patch) {
-        setFolders((current) => ({ ...current, [patch.id]: { ...emptyFolder, ...current[patch.id], ...patch } }));
-        const record = await client.mutation(api.global.mutations.syncFolderWrite, {
-          record: { ...patch, writeId: uuid() },
-          deviceId: device.current,
-        });
-        setFolders((current) => ({ ...current, [record.id]: record }));
-      },
-      async writeNote(patch) {
-        setNotes((current) => {
-          const note = { ...emptyNote, ...current[patch.id], ...patch };
-          // Template answers merge per field; an empty value clears one.
-          if (patch.templateValues)
-            note.templateValues = Object.fromEntries(
-              Object.entries({ ...current[patch.id]?.templateValues, ...patch.templateValues }).filter(([, value]) => value !== ""),
-            );
-          return { ...current, [patch.id]: note };
-        });
-        const record = await client.mutation(api.global.mutations.syncNoteWrite, {
-          record: { ...patch, writeId: uuid() },
-          deviceId: device.current,
-        });
-        setNotes((current) => ({ ...current, [record.id]: record }));
-      },
-    }),
-    [client, ready, folders, notes],
+    () => ({ store, user, online, ready: loaded || !online, folders: folders ?? {}, notes: notes ?? {}, actions: store.actions }),
+    [store, user, online, loaded, folders, notes],
   );
-
   return <WorkspaceContext value={workspace}>{children}</WorkspaceContext>;
 }
 
-const emptyFolder: Folder = {
-  id: "", remoteId: "", name: "", parentId: null, createdAt: Date.now(), updatedAt: Date.now(), deleted: false, writeId: "",
-};
-const emptyNote: Note = {
-  id: "", remoteId: "", folderId: "", title: "", excerpt: "", content: "", searchText: "", revision: 0,
-  templateKey: null, templateValues: {}, createdAt: Date.now(), updatedAt: Date.now(), deleted: false, writeId: "",
-};
-
-/** Live folders under `parentId`, then live notes in it, each by name. */
+/** Live folders under `parentId`, then live notes in it. */
 export function useFolderContents(parentId: string | null) {
   const { folders, notes } = useWorkspace();
   return useMemo(

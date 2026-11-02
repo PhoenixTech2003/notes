@@ -5,8 +5,8 @@
 | Area | How it works |
 | --- | --- |
 | Sign-in | Like the desktop app: the web app approves the phone on `/connect/desktop?app=mobile` and hands a one-time token back on `notes://auth`. The session is kept as a bearer token in SecureStore; Convex gets short-lived JWTs from `/api/auth/convex/token`. |
-| Folders and notes | Pulled with `api.global.queries.syncFolders`/`syncNotes` whenever `syncHead` moves, and written with `syncFolderWrite`/`syncNoteWrite`, the same idempotent writes the web replica uses. |
-| Rich-text notes | `src/components/note-editor.tsx` is a DOM component (`"use dom"`) running the web app's `editorExtensions` and Automerge binding, so a note's history merges with the web's. Native code moves the binary changes over the bridge as base64. |
+| Folders and notes | The web app's Legend State replica (`src/state/workspace.ts`) runs unchanged: field intents, tombstones and retried writes. On the phone it persists to JSON files (`src/lib/file-persist.ts`) instead of IndexedDB and localStorage; `metro.config.js` swaps in `src/lib/legend-config.ts` and `legend-local-storage.ts`. |
+| Rich-text notes | `src/components/note-editor.tsx` is a DOM component (`"use dom"`) running the web app's `editorExtensions` and Automerge binding, so a note's history merges with the web's. Each note's Automerge document is saved on the phone (`src/lib/note-documents.ts`); native code moves binary changes over the bridge as base64. |
 | Brainstorming notes | Native task list over the shared `@/lib/templates/brainstorming` helpers; tasks can be sent to To-do. |
 | PDF forms | Open on the web. |
 
@@ -21,9 +21,16 @@ Sans with Literata for titles.
 `@convex/` the backend, as in `apps/mobile/tsconfig.json`. `metro.config.js`
 swaps in Automerge's base64 build, as the desktop app's Vite config does.
 
-Unlike the web app, the phone keeps no offline replica: it needs a connection,
-and editor changes still unsent when a note is closed are retried only while it
-stays open.
+The phone is offline-first like the web app. It opens from its own copy,
+signed in, with or without a connection; edits to folders, notes, brainstorm
+tasks and note text are kept on the phone and sync once Convex reconnects.
+Only the first launch after signing in needs a connection. Signing out deletes
+the phone's copy.
+
+Packages with a React peer (`react`, `convex`, `@legendapp/state`) are
+installed once per React version, and the web app uses a different React from
+the phone. `metro.config.js` and `tsconfig.json` point the web app's code at
+the phone's copies so there is one Legend and one Convex at runtime.
 
 ## Running
 

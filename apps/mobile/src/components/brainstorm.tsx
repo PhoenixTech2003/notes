@@ -20,7 +20,7 @@ import { useWorkspace, type Note } from "~/lib/workspace";
 export function Brainstorm({ note }: { note: Note }) {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
-  const { writeNote } = useWorkspace();
+  const { actions } = useWorkspace();
   const connection = useQuery(api.global.queries.todoConnection);
   const send = useAction(api.note.actions.sendToTodo);
   const [draft, setDraft] = useState("");
@@ -31,7 +31,7 @@ export function Brainstorm({ note }: { note: Note }) {
   const done = tasks.filter((task) => task.completed);
   const unsent = tasks.filter((task) => task.title && !task.transferred).length;
 
-  const save = (templateValues: Record<string, string>) => void writeNote({ id: note.id, templateValues }).catch(showError);
+  const save = (templateValues: Record<string, string>) => void actions.updateNoteTemplateValues(note.id, templateValues).catch(showError);
 
   function add() {
     if (!draft.trim()) return;
@@ -115,7 +115,7 @@ export function Brainstorm({ note }: { note: Note }) {
           submitBehavior="blurAndSubmit"
           onEndEditing={(event) => {
             const title = event.nativeEvent.text.trim();
-            if (title !== note.title) writeNote({ id: note.id, title }).catch(showError);
+            if (title !== note.title) actions.updateNote(note.id, { title }).catch(showError);
           }}
           style={[styles.noteTitle, { color: theme.foreground }]}
         />

@@ -68,7 +68,7 @@ const ago = (time: number) => formatDistanceToNowStrict(time, { addSuffix: true 
 const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? "" : "s"}`;
 
 export function FolderRow({ folder }: { folder: FolderRecord }) {
-  const { folders, notes, writeFolder } = useWorkspace();
+  const { folders, notes, actions } = useWorkspace();
   const subfolders = Object.values(folders).filter((other) => !other.deleted && other.parentId === folder.id).length;
   const inside = Object.values(notes).filter((note) => !note.deleted && note.folderId === folder.id).length;
   return (
@@ -78,14 +78,14 @@ export function FolderRow({ folder }: { folder: FolderRecord }) {
       detail={[subfolders ? plural(subfolders, "folder") : null, plural(inside, "note"), ago(folder.updatedAt)].filter(Boolean).join(" · ")}
       href={{ pathname: "/folders/[id]", params: { id: folder.id } }}
       onRename={() => router.push({ pathname: "/name", params: { kind: "folder", id: folder.id } })}
-      onDelete={() => writeFolder({ id: folder.id, deleted: true }).then(() => showToast("Folder deleted"))}
+      onDelete={() => actions.deleteFolder(folder.id).then(() => showToast("Folder deleted"))}
       deleteMessage="Its notes and folders are deleted too. This cannot be undone."
     />
   );
 }
 
 export function NoteRow({ note, folderName }: { note: Note; folderName?: string }) {
-  const { writeNote } = useWorkspace();
+  const { actions } = useWorkspace();
   const template = getTemplate(note.templateKey);
   const icon = template?.kind === "tasks" ? ListTodo : template ? NotebookPen : FileText;
   const what = template?.name ?? (note.excerpt || "No text yet");
@@ -96,7 +96,7 @@ export function NoteRow({ note, folderName }: { note: Note; folderName?: string 
       detail={[folderName, what, ago(note.updatedAt)].filter(Boolean).join(" · ")}
       href={{ pathname: "/note/[id]", params: { id: note.id } }}
       onRename={() => router.push({ pathname: "/name", params: { kind: "note", id: note.id } })}
-      onDelete={() => writeNote({ id: note.id, deleted: true }).then(() => showToast("Note deleted"))}
+      onDelete={() => actions.deleteNote(note.id).then(() => showToast("Note deleted"))}
       deleteMessage="This cannot be undone."
     />
   );

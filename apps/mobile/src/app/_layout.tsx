@@ -15,6 +15,7 @@ import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
 import { useEffect } from "react";
+import { ActivityIndicator, View } from "react-native";
 import { KeyboardProvider } from "react-native-keyboard-controller";
 import { Overlays } from "~/components/overlays";
 import { SessionProvider, useSession } from "~/lib/session";
@@ -64,6 +65,23 @@ export default function RootLayout() {
   );
 }
 
+/** Only the first launch after signing in waits here, for the account's details. */
+function Loading() {
+  const theme = useTheme();
+  return (
+    <View
+      style={{
+        flex: 1,
+        alignItems: "center",
+        justifyContent: "center",
+        backgroundColor: theme.background,
+      }}
+    >
+      <ActivityIndicator color={theme.foreground} />
+    </View>
+  );
+}
+
 const sheetOptions = {
   presentation: "formSheet",
   sheetGrabberVisible: true,
@@ -87,7 +105,7 @@ function RootStack() {
 
   return (
     // Keyed so signing out drops the previous account's notes.
-    <WorkspaceProvider key={status}>
+    <WorkspaceProvider key={status} fallback={<Loading />}>
       <Stack
         screenOptions={{
           headerShown: false,

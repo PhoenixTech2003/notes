@@ -11,6 +11,15 @@
       ],
       "@convex/*": [
         "../../convex/*"
+      ],
+      "convex/*": [
+        "./node_modules/convex/*"
+      ],
+      "@legendapp/state": [
+        "./node_modules/@legendapp/state"
+      ],
+      "@legendapp/state/*": [
+        "./node_modules/@legendapp/state/*"
       ]
     }
   },
