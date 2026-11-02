@@ -19,6 +19,7 @@ import {
   textblockTypeInputRule,
   type ChainedCommands,
 } from "@tiptap/core";
+import { Plugin } from "@tiptap/pm/state";
 import { common, createLowlight } from "lowlight";
 import { fluentEmojiUrl } from "@/lib/emoji";
 
@@ -36,6 +37,30 @@ const MarkdownShortcuts = Extension.create({
         getAttributes: { level: 2 },
       }),
     ];
+  },
+});
+
+/**
+ * Pasted pages style nearly every run of text. Each styled span becomes its
+ * own piece of the synced note, which every keystroke has to walk, and fixed
+ * colours ignore dark mode. Spans keep only the theme colours notes can set.
+ */
+export function cleanPastedHtml(html: string) {
+  const template = document.createElement("template");
+  template.innerHTML = html;
+  template.content.querySelectorAll<HTMLElement>("span[style]").forEach((span) => {
+    const colour = span.style.color;
+    if (colour.startsWith("var(--text-")) span.setAttribute("style", `color: ${colour}`);
+    else span.removeAttribute("style");
+  });
+  return template.innerHTML;
+}
+
+const PastedStyles = Extension.create({
+  name: "pastedStyles",
+
+  addProseMirrorPlugins() {
+    return [new Plugin({ props: { transformPastedHTML: cleanPastedHtml } })];
   },
 });
 
@@ -155,6 +180,7 @@ export const editorExtensions = [
     },
   }),
   MarkdownShortcuts,
+  PastedStyles,
   CodeBlockLowlight.configure({ lowlight, defaultLanguage: "plaintext" }),
   TaskList,
   TaskItem.configure({ nested: true }),
