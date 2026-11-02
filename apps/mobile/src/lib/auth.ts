@@ -19,9 +19,12 @@ export async function signIn(): Promise<{ ok: true } | { ok: false; error: strin
   const params = new URL(result.url).searchParams;
   const token = params.get("token");
   if (params.get("state") !== state || !token) return { ok: false, error: "That sign-in link didn’t match. Try again." };
+  // The native cookie store keeps the cookie from an earlier sign-in, and the
+  // server refuses a POST that carries cookies without a trusted Origin.
   const response = await fetch(`${AUTH}/one-time-token/verify`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    credentials: "omit",
+    headers: { "Content-Type": "application/json", Origin: env.webUrl },
     body: JSON.stringify({ token }),
   });
   if (!response.ok) {
