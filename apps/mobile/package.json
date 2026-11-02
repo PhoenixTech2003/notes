@@ -49,8 +49,8 @@
     "web": "expo start --web",
     "lint": "expo lint",
     "typecheck": "tsc --noEmit",
-    "update:preview": "EXPO_PUBLIC_CONVEX_URL=https://hidden-loris-91.convex.cloud EXPO_PUBLIC_CONVEX_SITE_URL=https://hidden-loris-91.convex.site EXPO_PUBLIC_WEB_URL=https://notes-indol-kappa.vercel.app eas update --channel preview",
-    "update:production": "EXPO_PUBLIC_CONVEX_URL=https://hidden-loris-91.convex.cloud EXPO_PUBLIC_CONVEX_SITE_URL=https://hidden-loris-91.convex.site EXPO_PUBLIC_WEB_URL=https://notes-indol-kappa.vercel.app eas update --channel production"
+    "update:preview": "EXPO_PUBLIC_CONVEX_URL=https://hidden-loris-91.convex.cloud EXPO_PUBLIC_CONVEX_SITE_URL=https://hidden-loris-91.convex.site EXPO_PUBLIC_WEB_URL=https://notes-indol-kappa.vercel.app eas update --channel preview --environment preview",
+    "update:production": "EXPO_PUBLIC_CONVEX_URL=https://hidden-loris-91.convex.cloud EXPO_PUBLIC_CONVEX_SITE_URL=https://hidden-loris-91.convex.site EXPO_PUBLIC_WEB_URL=https://notes-indol-kappa.vercel.app eas update --channel production --environment production"
   },
   "private": true,
   "description": "Notes for phones"
