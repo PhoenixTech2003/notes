@@ -36,6 +36,7 @@ import {
   Link2Icon,
   ListIcon,
   ListOrderedIcon,
+  ListTreeIcon,
   ListTodoIcon,
   MinusIcon,
   QuoteIcon,
@@ -101,7 +102,9 @@ import {
   showUploadPlaceholder,
   takeUploadPlaceholder,
 } from "./image-upload-placeholder";
+import { headingFold } from "./heading-fold";
 import { NoteEditorSkeleton } from "./note-skeleton";
+import { NoteOutline } from "./note-outline";
 import { SearchAndReplacePanel } from "./search-and-replace-panel";
 
 // The emoji list is large, so it only loads once the picker is opened.
@@ -123,6 +126,9 @@ const IMAGE_TYPES = [
   "image/gif",
   "image/avif",
 ];
+
+/** Whether the outline sidebar is shown, remembered on this device. */
+const OUTLINE_KEY = "note-outline";
 
 type Rail = "colour" | "link" | "image" | "video" | "emoji" | null;
 
@@ -173,6 +179,7 @@ export function NoteEditor({
       extensions: [
         ...editorExtensions,
         automergeExtension(documentHandle),
+        headingFold(`note-folds:${documentHandle.documentId}`),
         SpellCheck,
         ImageUploadPlaceholder,
         Markdown,
@@ -275,6 +282,9 @@ function EditorSurface({
   const addImages = use(ImageUploadContext)!;
   const [moreToolsOpen, setMoreToolsOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [outlineOpen, setOutlineOpen] = useState(
+    () => localStorage.getItem(OUTLINE_KEY) === "open",
+  );
   const [draggingFiles, setDraggingFiles] = useState(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const titleRef = useRef<HTMLTextAreaElement>(null);
@@ -297,6 +307,11 @@ function EditorSurface({
     setSearchOpen(true);
     // The panel may only mount on this render, so focus on the next frame.
     requestAnimationFrame(() => searchInputRef.current?.select());
+  };
+
+  const toggleOutline = (open: boolean) => {
+    setOutlineOpen(open);
+    localStorage.setItem(OUTLINE_KEY, open ? "open" : "closed");
   };
 
   const closeSearch = () => {
@@ -598,6 +613,13 @@ function EditorSurface({
               <SpellCheckIcon />
             </ToolButton>
             <ToolButton
+              label="Outline"
+              active={outlineOpen}
+              onClick={() => toggleOutline(!outlineOpen)}
+            >
+              <ListTreeIcon />
+            </ToolButton>
+            <ToolButton
               label="Find and replace"
               active={searchOpen}
               onClick={() => (searchOpen ? closeSearch() : openSearch())}
@@ -845,77 +867,86 @@ function EditorSurface({
         )}
       </div>
 
-      <div className="relative flex min-h-0 flex-1 flex-col">
-        <SearchAndReplacePanel
-          editor={editor}
-          open={searchOpen}
-          onClose={closeSearch}
-          searchInputRef={searchInputRef}
-          className="absolute top-2 right-2 left-2 z-20 sm:top-4 sm:right-6 sm:left-auto sm:w-[30rem]"
-        />
-        {draggingFiles && (
-          <div className="pointer-events-none absolute inset-2 z-10 flex items-center justify-center rounded-lg border-2 border-dashed border-primary bg-primary/5 sm:inset-4">
-            <span className="rounded-md bg-background px-3 py-1.5 text-sm font-medium shadow-sm">
-              Drop pictures to add them
-            </span>
-          </div>
-        )}
-        {/* The editor handles drops on the text; this catches the rest of the sheet. */}
-        <div
-          className="min-h-0 flex-1 overflow-y-auto px-2 py-3 sm:px-6 sm:py-6"
-          onDragOver={(event) => {
-            if (!event.dataTransfer.types.includes("Files")) return;
-            event.preventDefault();
-            setDraggingFiles(true);
-          }}
-          onDragLeave={(event) => {
-            if (!event.currentTarget.contains(event.relatedTarget as Node)) {
-              setDraggingFiles(false);
-            }
-          }}
-          // Capture runs before the editor, which stops drops it handles.
-          onDropCapture={() => setDraggingFiles(false)}
-          onDrop={(event) => {
-            if (!event.dataTransfer.files.length) return;
-            // Stops the browser opening the file in place of the app.
-            event.preventDefault();
-            const end = editor.state.doc.content.size;
-            addImages(Array.from(event.dataTransfer.files), {
-              from: end,
-              to: end,
-            });
-          }}
-        >
-          <div className="note-sheet">
-            <Textarea
-              ref={titleRef}
-              value={title}
-              maxLength={200}
-              onChange={(event) => onTitleChange(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter") {
-                  event.preventDefault();
-                  editor.commands.focus("start");
-                }
-              }}
-              placeholder="Untitled"
-              aria-label="Note title"
-              spellCheck={false}
-              rows={1}
-              className="min-h-0 resize-none overflow-hidden rounded-none border-0 bg-transparent p-0 font-serif text-3xl leading-tight font-semibold tracking-tight shadow-none placeholder:text-muted-foreground/60 focus-visible:ring-0 md:text-4xl dark:bg-transparent"
-            />
-            <EditorContextMenu
-              editor={editor}
-              onEditLink={() => {
-                if (rail !== "link") openRail("link");
-              }}
-              onFindAndReplace={openSearch}
-              onNotice={setNotice}
-            >
-              <EditorContent editor={editor} />
-            </EditorContextMenu>
+      <div className="relative flex min-h-0 flex-1">
+        <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+          <SearchAndReplacePanel
+            editor={editor}
+            open={searchOpen}
+            onClose={closeSearch}
+            searchInputRef={searchInputRef}
+            className="absolute top-2 right-2 left-2 z-20 sm:top-4 sm:right-6 sm:left-auto sm:w-[30rem]"
+          />
+          {draggingFiles && (
+            <div className="pointer-events-none absolute inset-2 z-10 flex items-center justify-center rounded-lg border-2 border-dashed border-primary bg-primary/5 sm:inset-4">
+              <span className="rounded-md bg-background px-3 py-1.5 text-sm font-medium shadow-sm">
+                Drop pictures to add them
+              </span>
+            </div>
+          )}
+          {/* The editor handles drops on the text; this catches the rest of the sheet. */}
+          <div
+            className="min-h-0 flex-1 overflow-y-auto px-2 py-3 sm:px-6 sm:py-6"
+            onDragOver={(event) => {
+              if (!event.dataTransfer.types.includes("Files")) return;
+              event.preventDefault();
+              setDraggingFiles(true);
+            }}
+            onDragLeave={(event) => {
+              if (!event.currentTarget.contains(event.relatedTarget as Node)) {
+                setDraggingFiles(false);
+              }
+            }}
+            // Capture runs before the editor, which stops drops it handles.
+            onDropCapture={() => setDraggingFiles(false)}
+            onDrop={(event) => {
+              if (!event.dataTransfer.files.length) return;
+              // Stops the browser opening the file in place of the app.
+              event.preventDefault();
+              const end = editor.state.doc.content.size;
+              addImages(Array.from(event.dataTransfer.files), {
+                from: end,
+                to: end,
+              });
+            }}
+          >
+            <div className="note-sheet">
+              <Textarea
+                ref={titleRef}
+                value={title}
+                maxLength={200}
+                onChange={(event) => onTitleChange(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") {
+                    event.preventDefault();
+                    editor.commands.focus("start");
+                  }
+                }}
+                placeholder="Untitled"
+                aria-label="Note title"
+                spellCheck={false}
+                rows={1}
+                className="min-h-0 resize-none overflow-hidden rounded-none border-0 bg-transparent p-0 font-serif text-3xl leading-tight font-semibold tracking-tight shadow-none placeholder:text-muted-foreground/60 focus-visible:ring-0 md:text-4xl dark:bg-transparent"
+              />
+              <EditorContextMenu
+                editor={editor}
+                onEditLink={() => {
+                  if (rail !== "link") openRail("link");
+                }}
+                onFindAndReplace={openSearch}
+                onNotice={setNotice}
+              >
+                <EditorContent editor={editor} />
+              </EditorContextMenu>
+            </div>
           </div>
         </div>
+        {outlineOpen && (
+          <NoteOutline
+            editor={editor}
+            onClose={() => toggleOutline(false)}
+            className="absolute inset-y-0 right-0 z-30 shadow-lg md:static md:shadow-none"
+          />
+        )}
       </div>
 
       <footer className="flex shrink-0 flex-wrap items-center justify-end gap-x-4 gap-y-1 border-t px-4 py-2 text-xs text-muted-foreground tabular-nums">
