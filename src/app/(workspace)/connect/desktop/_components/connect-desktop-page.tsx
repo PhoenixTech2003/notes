@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { authClient } from "@/lib/auth-client";
 import { errorMessage } from "@/lib/error-message";
 import { connectDesktopParsers } from "@/lib/search-params/connect-desktop";
+import { signInHref } from "@/lib/search-params/sign-in";
 import { useWorkspace } from "../../../../_components/workspace-provider";
 import { WorkspaceHeader } from "../../../../_components/workspace-header";
 
@@ -29,6 +30,13 @@ export function ConnectDesktopPage() {
     setPending(true);
     setError(null);
     try {
+      // The app takes this browser's session, so it must still exist: a cached
+      // cookie can outlive it (e.g. after the app signed out). Ask the server.
+      const live = await authClient.getSession({ query: { disableCookieCache: true } });
+      if (!live.data) {
+        window.location.replace(signInHref("/sign-in", { next: window.location.pathname + window.location.search }));
+        return;
+      }
       const result = await authClient.oneTimeToken.generate();
       if (result.error || !result.data) throw new Error(result.error?.message ?? "Couldn’t create a sign-in code");
       const target = new URL(mobile ? "notes://auth" : `http://127.0.0.1:${port}/callback`);

@@ -24,7 +24,18 @@ export async function signIn(): Promise<{ ok: true } | { ok: false; error: strin
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ token }),
   });
-  if (!response.ok) return { ok: false, error: "The sign-in code expired. Try again." };
+  if (!response.ok) {
+    const { message } = (await response.json().catch(() => ({}))) as { message?: string };
+    return {
+      ok: false,
+      error:
+        message === "Session not found" || message === "Session expired"
+          ? "Your browser’s sign-in has ended. Try again and sign in with Google when asked."
+          : message === "Token expired"
+            ? "The sign-in code expired. Try again."
+            : `Couldn’t sign in${message ? `: ${message}` : ""}. Try again.`,
+    };
+  }
   const body = (await response.json()) as { session?: { token?: string } };
   const session = response.headers.get("set-auth-token") ?? body.session?.token;
   if (!session) return { ok: false, error: "No session came back. Try again." };
@@ -62,14 +73,12 @@ export async function convexToken(forceRefresh: boolean): Promise<string | null>
 const usableCached = (forceRefresh: boolean) =>
   !forceRefresh && cachedJwt && cachedJwt.expires > Date.now() ? cachedJwt.token : null;
 
+/**
+ * Forgets the session on this phone only. It is the browser's own session,
+ * handed over at sign-in, so ending it on the server would sign the browser
+ * out too.
+ */
 export async function signOut() {
-  const session = await loadSession();
-  if (session)
-    await fetch(`${AUTH}/sign-out`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${session}`, "Content-Type": "application/json" },
-      body: "{}",
-    }).catch(() => {});
   await SecureStore.deleteItemAsync(SESSION_KEY);
   cachedJwt = null;
 }
