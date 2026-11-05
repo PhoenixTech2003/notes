@@ -9,6 +9,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { toast } from "@/components/ui/toast";
 import { cellCount, cellsKey, isImageValue, MAX_CELLS_FACTOR } from "@/lib/templates";
 import type { FieldRect, PdfTemplate, TemplateField } from "@/lib/templates";
+import { templateEditorHref } from "@/lib/search-params/template-editor";
 import { uploadedTemplateId } from "@/lib/templates/uploaded";
 import { downloadPdf } from "@/lib/utils";
 import { useWorkspaceRouter } from "@/state/navigation";
@@ -70,7 +71,7 @@ export function TemplatePage({ noteId, template }: { noteId: string; template: P
           {error ? "Sync needs attention" : !online ? "Saved on this device" : syncing ? "Saved locally · syncing…" : "Synced"}
         </span>
         {uploadId && (
-          <Button variant="ghost" size="sm" onClick={() => router.push(`/templates/${uploadId}`)}>
+          <Button variant="ghost" size="sm" onClick={() => router.push(templateEditorHref(uploadId, { note: noteId }))}>
             <SquareDashedMousePointerIcon data-icon="inline-start" />
             Edit fields
           </Button>

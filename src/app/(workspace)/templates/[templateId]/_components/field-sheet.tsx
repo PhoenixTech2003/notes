@@ -135,7 +135,7 @@ export function FieldSheet({
             onPointerDown={(event) => startDrag(event, field.id, option, rect, "move")}
           >
             {field.kind === "text" && field.cells
-              ? Array.from({ length: field.cells - 1 }, (_, index) => <span key={index} className="flex-1 border-r border-sky-600/40" />)
+              ? Array.from({ length: field.cells }, (_, index) => <span key={index} className="flex-1 border-sky-600/40 not-last:border-r" />)
               : null}
             <span
               className={cn(

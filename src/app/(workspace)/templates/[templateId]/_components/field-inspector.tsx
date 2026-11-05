@@ -1,10 +1,11 @@
 "use client";
 
+import { useState } from "react";
 import { PlusIcon, Trash2Icon, XIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { FIELD_KINDS, fieldKind, withKind, type EditableField, type FieldKind } from "./template-editor-page";
 
@@ -23,6 +24,8 @@ export function FieldInspector({
   onAddOption: () => void;
 }) {
   const kind = fieldKind(field);
+  // A choice's options can't become one box, so choices keep their kind.
+  const kinds = FIELD_KINDS.filter((option) => option.kind !== "choice" || kind === "choice");
   return (
     <FieldGroup className="gap-4">
       <Field>
@@ -32,31 +35,30 @@ export function FieldInspector({
 
       <Field>
         <FieldLabel htmlFor="field-kind">Kind</FieldLabel>
-        <NativeSelect
-          id="field-kind"
-          className="w-full"
+        <Select
+          items={kinds.map((option) => ({ value: option.kind, label: option.label }))}
           value={kind}
           disabled={kind === "choice"}
-          onChange={(event) => onChange(withKind(field, event.target.value as FieldKind))}
+          onValueChange={(value: FieldKind | null) => {
+            if (value) onChange(withKind(field, value));
+          }}
         >
-          {FIELD_KINDS.filter((option) => option.kind !== "choice" || kind === "choice").map((option) => (
-            <NativeSelectOption key={option.kind} value={option.kind}>{option.label}</NativeSelectOption>
-          ))}
-        </NativeSelect>
+          <SelectTrigger id="field-kind" className="w-full">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {kinds.map((option) => (
+              <SelectItem key={option.kind} value={option.kind}>{option.label}</SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
       </Field>
 
       {field.kind === "text" && field.cells !== undefined && (
         <>
           <Field>
             <FieldLabel htmlFor="field-cells">Boxes</FieldLabel>
-            <Input
-              id="field-cells"
-              type="number"
-              min={1}
-              max={200}
-              value={field.cells}
-              onChange={(event) => onChange({ ...field, cells: Math.min(Math.max(Math.round(Number(event.target.value)) || 1, 1), 200) })}
-            />
+            <BoxCount cells={field.cells} onChange={(cells) => onChange({ ...field, cells })} />
             <FieldDescription>One character goes in each box.</FieldDescription>
           </Field>
           <Field orientation="horizontal">
@@ -101,5 +103,26 @@ export function FieldInspector({
         Delete field
       </Button>
     </FieldGroup>
+  );
+}
+
+/** The number of boxes; it can be cleared while typing, and applies each valid count as it's typed. */
+function BoxCount({ cells, onChange }: { cells: number; onChange: (cells: number) => void }) {
+  const [draft, setDraft] = useState(String(cells));
+  return (
+    <Input
+      id="field-cells"
+      type="number"
+      inputMode="numeric"
+      min={1}
+      max={200}
+      value={draft}
+      onChange={(event) => {
+        setDraft(event.target.value);
+        const count = Number(event.target.value);
+        if (Number.isInteger(count) && count >= 1 && count <= 200) onChange(count);
+      }}
+      onBlur={() => setDraft(String(cells))}
+    />
   );
 }

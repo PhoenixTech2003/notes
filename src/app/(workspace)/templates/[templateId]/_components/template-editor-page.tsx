@@ -3,7 +3,8 @@
 import { useEffect, useState } from "react";
 import { useMutation } from "convex/react";
 import type { FunctionArgs } from "convex/server";
-import { SaveIcon, Trash2Icon } from "lucide-react";
+import { useQueryStates } from "nuqs";
+import { PenLineIcon, SaveIcon, Trash2Icon } from "lucide-react";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -20,9 +21,11 @@ import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { toast } from "@/components/ui/toast";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { useCreateNote } from "@/hooks/use-create-note";
 import { useUploadedTemplates } from "@/hooks/use-uploaded-templates";
 import type { FieldRect } from "@/lib/templates";
-import type { UploadedTemplate } from "@/lib/templates/uploaded";
+import { templateEditorParsers } from "@/lib/search-params/template-editor";
+import { uploadedTemplateKey, type UploadedTemplate } from "@/lib/templates/uploaded";
 import { useWorkspaceRouter } from "@/state/navigation";
 import { api } from "../../../../../../convex/_generated/api";
 import type { Id } from "../../../../../../convex/_generated/dataModel";
@@ -83,6 +86,9 @@ export function TemplateEditorPage({ templateId }: { templateId: string }) {
 
 function TemplateEditor({ template }: { template: UploadedTemplate }) {
   const router = useWorkspaceRouter();
+  const createNote = useCreateNote();
+  const [from] = useQueryStates(templateEditorParsers);
+  const [filling, setFilling] = useState(false);
   const saveTemplate = useMutation(save);
   const deleteTemplate = useMutation(api.template_editor.mutations.deleteUploadedTemplate);
   const [name, setName] = useState(template.name);
@@ -160,6 +166,18 @@ function TemplateEditor({ template }: { template: UploadedTemplate }) {
     }));
   }
 
+  /** Saves, then opens the form for filling in: the note it came from, or a new note in its folder. */
+  async function fillIn() {
+    setFilling(true);
+    try {
+      if (dirty && !(await saveChanges())) return;
+      if (from.note) router.push(`/notes/${from.note}`);
+      else if (from.folder) await createNote(from.folder, { templateKey: uploadedTemplateKey(template.id), title: name.trim() || template.name });
+    } finally {
+      setFilling(false);
+    }
+  }
+
   async function saveChanges() {
     setSaving(true);
     try {
@@ -168,8 +186,10 @@ function TemplateEditor({ template }: { template: UploadedTemplate }) {
       setFields(clean);
       setSaved(JSON.stringify({ name, fields: clean }));
       toast.add({ type: "success", title: "Template saved" });
+      return true;
     } catch (cause) {
       toast.add({ type: "error", title: "Unable to save the template", description: cause instanceof Error ? cause.message : "Please retry." });
+      return false;
     } finally {
       setSaving(false);
     }
@@ -192,10 +212,16 @@ function TemplateEditor({ template }: { template: UploadedTemplate }) {
         <span role="status" className="mr-1 text-xs text-muted-foreground">
           {dirty ? "Unsaved changes" : "Saved"}
         </span>
-        <Button size="sm" disabled={!dirty || saving} onClick={() => void saveChanges()}>
-          {saving ? <Spinner data-icon="inline-start" /> : <SaveIcon data-icon="inline-start" />}
+        <Button variant="outline" size="sm" disabled={!dirty || saving} onClick={() => void saveChanges()}>
+          {saving && !filling ? <Spinner data-icon="inline-start" /> : <SaveIcon data-icon="inline-start" />}
           Save
         </Button>
+        {(from.note || from.folder) && (
+          <Button size="sm" disabled={!fields.length || filling} onClick={() => void fillIn()}>
+            {filling ? <Spinner data-icon="inline-start" /> : <PenLineIcon data-icon="inline-start" />}
+            {from.note ? "Back to form" : "Fill in"}
+          </Button>
+        )}
       </WorkspaceHeader>
 
       <div className="flex min-h-0 flex-1">

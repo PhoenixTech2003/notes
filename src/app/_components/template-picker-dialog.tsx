@@ -25,6 +25,7 @@ import {
 import { useCreateNote } from "@/hooks/use-create-note";
 import { useUploadedTemplates, useUploadTemplate } from "@/hooks/use-uploaded-templates";
 import { templates as builtIn } from "@/lib/templates";
+import { templateEditorHref } from "@/lib/search-params/template-editor";
 import { toPdfTemplate, uploadedTemplateId } from "@/lib/templates/uploaded";
 import { useWorkspaceRouter } from "@/state/navigation";
 
@@ -55,7 +56,7 @@ export function TemplatePickerDialog({
 
   function editFields(id: string) {
     onOpenChange(false);
-    router.push(`/templates/${id}`);
+    router.push(templateEditorHref(id, { folder: folderId }));
   }
 
   async function uploadPdf(file: File) {
