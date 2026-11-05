@@ -16,7 +16,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
-import { getTemplate } from "@/lib/templates";
+import { templateSummary } from "@/lib/templates";
 import { Brainstorm } from "~/components/brainstorm";
 import { EditorToolbar } from "~/components/editor-toolbar";
 import NoteEditor, {
@@ -52,7 +52,7 @@ export default function NoteScreen() {
       </Frame>
     );
 
-  const template = getTemplate(note.templateKey);
+  const template = templateSummary(note.templateKey);
   if (template?.kind === "tasks")
     return (
       <Frame note={note}>
@@ -98,7 +98,7 @@ function Frame({
   const insets = useSafeAreaInsets();
   const theme = useTheme();
   const { folders, actions } = useWorkspace();
-  const template = getTemplate(note?.templateKey);
+  const template = templateSummary(note?.templateKey);
   const menu = () =>
     note &&
     showDialog(note.title || "Untitled", undefined, [

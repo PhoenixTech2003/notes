@@ -1,6 +1,6 @@
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
-import { calendarTodoValidator, folderFields, noteFields } from "./validators";
+import { calendarTodoValidator, folderFields, noteFields, uploadedTemplateFields } from "./validators";
 
 export default defineSchema({
   folders: defineTable(folderFields)
@@ -30,6 +30,7 @@ export default defineSchema({
     noteId: v.id("notes"), hash: v.string(), sequence: v.number(), data: v.bytes(),
   }).index("by_noteId_and_hash", ["noteId", "hash"])
     .index("by_noteId_and_sequence", ["noteId", "sequence"]),
+  uploadedTemplates: defineTable(uploadedTemplateFields).index("by_ownerId", ["ownerId"]),
   attachments: defineTable({
     noteId: v.id("notes"),
     storageId: v.id("_storage"),

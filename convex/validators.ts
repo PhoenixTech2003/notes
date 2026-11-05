@@ -33,3 +33,29 @@ export const calendarTodoValidator = v.object({
   id: v.string(), title: v.string(), dueDate: v.string(), dueTime: v.string(),
   priority: v.union(...PRIORITIES.map(p => v.literal(p))), workspaceTitle: v.string(), listTitle: v.string(), recurring: v.boolean(),
 });
+
+/** A field's spot on a page, in PDF points from the page's top-left (see `src/lib/templates/types.ts`). */
+const fieldRect = v.object({ page: v.number(), x: v.number(), y: v.number(), width: v.number(), height: v.number() });
+export const templateFieldValidator = v.union(
+  v.object({
+    kind: v.literal("text"), id: v.string(), label: v.string(), rect: fieldRect,
+    cells: v.optional(v.number()), anyCase: v.optional(v.boolean()),
+  }),
+  v.object({ kind: v.literal("signature"), id: v.string(), label: v.string(), rect: fieldRect }),
+  v.object({ kind: v.literal("check"), id: v.string(), label: v.string(), rect: fieldRect }),
+  v.object({
+    kind: v.literal("choice"), id: v.string(), label: v.string(),
+    options: v.array(v.object({ value: v.string(), rect: fieldRect })),
+  }),
+);
+/** A PDF form a user uploaded; notes use it with the key `upload:<id>`. */
+export const uploadedTemplateFields = {
+  ownerId: v.string(),
+  name: v.string(),
+  pdfId: v.id("_storage"),
+  /** Page size in PDF points; every page has this size. */
+  pageSize: v.object({ width: v.number(), height: v.number() }),
+  /** Rendered page images, in page order. */
+  pages: v.array(v.object({ storageId: v.id("_storage"), width: v.number(), height: v.number() })),
+  fields: v.array(templateFieldValidator),
+};

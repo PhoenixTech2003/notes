@@ -6,6 +6,7 @@ import { v } from "convex/values";
 import { query } from "../_generated/server";
 import { authComponent } from "../auth";
 import { owner } from "../model";
+import { templateFieldValidator } from "../validators";
 import { syncFolder, syncNote, folderRecord, noteRecord } from "./sync_model";
 
 export const getCurrentUser = query({
@@ -80,5 +81,35 @@ export const todoConnection = query({
     if (!user) return null;
     const link = await ctx.db.query("todoLinks").withIndex("by_ownerId", (q) => q.eq("ownerId", user._id)).unique();
     return link ? { connectedAt: link.connectedAt } : null;
+  },
+});
+
+/** The user's uploaded PDF templates, with links to their PDF and page images. */
+export const uploadedTemplates = query({
+  args: {},
+  returns: v.array(v.object({
+    id: v.id("uploadedTemplates"),
+    name: v.string(),
+    createdAt: v.number(),
+    pdf: v.string(),
+    pageSize: v.object({ width: v.number(), height: v.number() }),
+    pages: v.array(v.object({ src: v.string(), width: v.number(), height: v.number() })),
+    fields: v.array(templateFieldValidator),
+  })),
+  handler: async (ctx) => {
+    const user = await authComponent.safeGetAuthUser(ctx);
+    if (!user) return [];
+    const rows = await ctx.db.query("uploadedTemplates")
+      .withIndex("by_ownerId", (q) => q.eq("ownerId", user._id)).order("desc").take(100);
+    return Promise.all(rows.map(async (row) => ({
+      id: row._id,
+      name: row.name,
+      createdAt: row._creationTime,
+      pdf: (await ctx.storage.getUrl(row.pdfId)) ?? "",
+      pageSize: row.pageSize,
+      pages: await Promise.all(row.pages.map(async ({ storageId, width, height }) =>
+        ({ src: (await ctx.storage.getUrl(storageId)) ?? "", width, height }))),
+      fields: row.fields,
+    })));
   },
 });

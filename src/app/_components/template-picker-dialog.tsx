@@ -1,9 +1,11 @@
 "use client";
 
 import Image from "next/image";
-import { useState } from "react";
-import { CheckIcon, ListTodoIcon } from "lucide-react";
+import { useRef, useState } from "react";
+import { CheckIcon, FileUpIcon, ListTodoIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
+import { toast } from "@/components/ui/toast";
 import {
   Dialog,
   DialogContent,
@@ -21,11 +23,15 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { useCreateNote } from "@/hooks/use-create-note";
-import { templates } from "@/lib/templates";
+import { useUploadedTemplates, useUploadTemplate } from "@/hooks/use-uploaded-templates";
+import { templates as builtIn } from "@/lib/templates";
+import { toPdfTemplate, uploadedTemplateId } from "@/lib/templates/uploaded";
+import { useWorkspaceRouter } from "@/state/navigation";
 
 /**
  * Lists templates beside a large preview of the selected one. Using a template
- * creates a note that opens the form itself, ready to fill in.
+ * creates a note that opens the form itself, ready to fill in. Uploading a PDF
+ * adds a template and opens it for marking out its fields.
  */
 export function TemplatePickerDialog({
   folderId,
@@ -37,8 +43,31 @@ export function TemplatePickerDialog({
   onOpenChange: (open: boolean) => void;
 }) {
   const createNote = useCreateNote();
+  const router = useWorkspaceRouter();
+  const uploaded = useUploadedTemplates();
+  const upload = useUploadTemplate();
+  const fileInput = useRef<HTMLInputElement>(null);
+  const [uploading, setUploading] = useState(false);
+  const templates = [...builtIn, ...(uploaded ?? []).map(toPdfTemplate)];
   const [selectedKey, setSelectedKey] = useState(templates[0]?.key);
   const selected = templates.find((template) => template.key === selectedKey);
+  const selectedUploadId = uploadedTemplateId(selected?.key);
+
+  function editFields(id: string) {
+    onOpenChange(false);
+    router.push(`/templates/${id}`);
+  }
+
+  async function uploadPdf(file: File) {
+    setUploading(true);
+    try {
+      editFields(await upload(file));
+    } catch (cause) {
+      toast.add({ type: "error", title: "Unable to upload the PDF", description: cause instanceof Error ? cause.message : "Please retry." });
+    } finally {
+      setUploading(false);
+    }
+  }
 
   async function use() {
     if (!selected) return;
@@ -60,7 +89,7 @@ export function TemplatePickerDialog({
                 The form opens as a new note you fill in on the page itself.
               </DialogDescription>
             </DialogHeader>
-            <ItemGroup className="gap-2" role="listbox" aria-label="Templates">
+            <ItemGroup className="max-h-96 gap-2 overflow-y-auto" role="listbox" aria-label="Templates">
               {templates.map((template) => {
                 const isSelected = template.key === selectedKey;
                 return (
@@ -84,6 +113,7 @@ export function TemplatePickerDialog({
                           alt=""
                           width={template.pages[0].width}
                           height={template.pages[0].height}
+                          unoptimized={!!uploadedTemplateId(template.key)}
                         />
                       </ItemMedia>
                     ) : (
@@ -103,6 +133,21 @@ export function TemplatePickerDialog({
                 );
               })}
             </ItemGroup>
+            <input
+              ref={fileInput}
+              type="file"
+              accept="application/pdf"
+              hidden
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                event.target.value = "";
+                if (file) void uploadPdf(file);
+              }}
+            />
+            <Button variant="outline" disabled={uploading} onClick={() => fileInput.current?.click()}>
+              {uploading ? <Spinner data-icon="inline-start" /> : <FileUpIcon data-icon="inline-start" />}
+              {uploading ? "Preparing pages…" : "Upload a PDF"}
+            </Button>
           </div>
 
           {selected && (
@@ -114,6 +159,7 @@ export function TemplatePickerDialog({
                     alt={`First page of the ${selected.name}`}
                     width={selected.pages[0].width}
                     height={selected.pages[0].height}
+                    unoptimized={!!selectedUploadId}
                     className="h-auto w-full max-w-sm rounded-t-md border border-b-0 bg-white object-top shadow-lg"
                   />
                 ) : (
@@ -124,6 +170,11 @@ export function TemplatePickerDialog({
                 <Button variant="outline" onClick={() => onOpenChange(false)}>
                   Cancel
                 </Button>
+                {selectedUploadId && (
+                  <Button variant="outline" onClick={() => editFields(selectedUploadId)}>
+                    Edit fields
+                  </Button>
+                )}
                 <Button onClick={() => void use()}>Use template</Button>
               </DialogFooter>
             </div>

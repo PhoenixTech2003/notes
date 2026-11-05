@@ -3,7 +3,7 @@ import { router, type Href } from "expo-router";
 import { ChevronRight, FileText, Folder, ListTodo, MoreHorizontal, NotebookPen, type LucideIcon } from "lucide-react-native";
 import { Pressable, StyleSheet, View } from "react-native";
 import Animated, { FadeIn, FadeOut, LinearTransition } from "react-native-reanimated";
-import { getTemplate } from "@/lib/templates";
+import { templateSummary } from "@/lib/templates";
 import { Text } from "./ui";
 import { showDialog, showError, showToast } from "~/lib/ui-state";
 import { fonts, useTheme } from "~/lib/theme";
@@ -86,7 +86,7 @@ export function FolderRow({ folder }: { folder: FolderRecord }) {
 
 export function NoteRow({ note, folderName }: { note: Note; folderName?: string }) {
   const { actions } = useWorkspace();
-  const template = getTemplate(note.templateKey);
+  const template = templateSummary(note.templateKey);
   const icon = template?.kind === "tasks" ? ListTodo : template ? NotebookPen : FileText;
   const what = template?.name ?? (note.excerpt || "No text yet");
   return (

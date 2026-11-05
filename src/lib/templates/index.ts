@@ -2,6 +2,7 @@ import { brainstorming } from "./brainstorming";
 import { omutSellingForm } from "./omut-selling-form";
 import { rippleAfricaContract } from "./ripple-africa-contract";
 import type { Template } from "./types";
+import { uploadedTemplateId } from "./uploaded";
 
 export type * from "./types";
 
@@ -12,6 +13,16 @@ export const pdfTemplates = templates.filter((template) => template.kind === "pd
 
 export function getTemplate(key: string | null | undefined) {
   return templates.find((template) => template.key === key) ?? null;
+}
+
+/**
+ * A note's template kind and name, for apps that only list template notes.
+ * Uploaded templates are loaded separately, so they get a generic name.
+ */
+export function templateSummary(key: string | null | undefined): Pick<Template, "kind" | "name"> | null {
+  const template = getTemplate(key);
+  if (template) return { kind: template.kind, name: template.name };
+  return uploadedTemplateId(key) ? { kind: "pdf", name: "Uploaded PDF" } : null;
 }
 
 /** Box fields can be widened to this many times their printed boxes. */

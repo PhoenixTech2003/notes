@@ -1,7 +1,8 @@
 import { v } from "convex/values";
 import { mutation, internalMutation } from "../_generated/server";
 import { internal } from "../_generated/api";
-import { owner } from "../model";
+import { name, owner, uploadedTemplateFields } from "../model";
+import { checkUpload } from "./uploaded_templates";
 import { syncFolder, syncNote, folderWrite, noteWrite, writeFolder, writeNote, removeNote } from "./sync_model";
 import { queueCalendarPush } from "./todo_calendar";
 import { BRAINSTORMING } from "./todo_link";
@@ -90,5 +91,31 @@ export const purgeAttachments = internalMutation({
         { noteId },
       );
     return null;
+  },
+});
+
+/** A one-time URL the browser posts an uploaded template's PDF or page image to. */
+export const generateTemplateUploadUrl = mutation({
+  args: {},
+  returns: v.string(),
+  handler: async (ctx) => {
+    await owner(ctx);
+    return ctx.storage.generateUploadUrl();
+  },
+});
+
+/** Saves an uploaded PDF and its rendered pages as a template with no fields yet. */
+export const createUploadedTemplate = mutation({
+  args: {
+    name: uploadedTemplateFields.name,
+    pdfId: uploadedTemplateFields.pdfId,
+    pageSize: uploadedTemplateFields.pageSize,
+    pages: uploadedTemplateFields.pages,
+  },
+  returns: v.id("uploadedTemplates"),
+  handler: async (ctx, args) => {
+    const ownerId = await owner(ctx);
+    await checkUpload(ctx, args.pdfId, args.pages, args.pageSize);
+    return ctx.db.insert("uploadedTemplates", { ...args, ownerId, name: name(args.name), fields: [] });
   },
 });

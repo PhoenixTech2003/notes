@@ -3,13 +3,15 @@
 import Image from "next/image";
 import { useState, type CSSProperties } from "react";
 import { useValue } from "@legendapp/state/react";
-import { CheckIcon, DownloadIcon, MinusIcon, PenLineIcon, PlusIcon } from "lucide-react";
+import { CheckIcon, DownloadIcon, MinusIcon, PenLineIcon, PlusIcon, SquareDashedMousePointerIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { toast } from "@/components/ui/toast";
 import { cellCount, cellsKey, isImageValue, MAX_CELLS_FACTOR } from "@/lib/templates";
 import type { FieldRect, PdfTemplate, TemplateField } from "@/lib/templates";
+import { uploadedTemplateId } from "@/lib/templates/uploaded";
 import { downloadPdf } from "@/lib/utils";
+import { useWorkspaceRouter } from "@/state/navigation";
 import { ItemActionsMenu } from "../../../../_components/item-actions-menu";
 import { WorkspaceHeader } from "../../../../_components/workspace-header";
 import { useWorkspace } from "../../../../_components/workspace-provider";
@@ -32,6 +34,8 @@ export function TemplatePage({ noteId, template }: { noteId: string; template: P
   // from another device becomes visible again.
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [downloading, setDownloading] = useState(false);
+  const router = useWorkspaceRouter();
+  const uploadId = uploadedTemplateId(template.key);
   const values = { ...note.templateValues, ...drafts };
 
   function commit(fieldId: string, value: string) {
@@ -65,6 +69,12 @@ export function TemplatePage({ noteId, template }: { noteId: string; template: P
         <span role="status" className="mr-1 text-xs text-muted-foreground">
           {error ? "Sync needs attention" : !online ? "Saved on this device" : syncing ? "Saved locally · syncing…" : "Synced"}
         </span>
+        {uploadId && (
+          <Button variant="ghost" size="sm" onClick={() => router.push(`/templates/${uploadId}`)}>
+            <SquareDashedMousePointerIcon data-icon="inline-start" />
+            Edit fields
+          </Button>
+        )}
         <Button variant="outline" size="sm" disabled={downloading} onClick={() => void download()}>
           {downloading ? <Spinner data-icon="inline-start" /> : <DownloadIcon data-icon="inline-start" />}
           Download PDF
@@ -92,6 +102,7 @@ export function TemplatePage({ noteId, template }: { noteId: string; template: P
                 height={page.height}
                 alt={`${template.name}, page ${index + 1}`}
                 priority={index === 0}
+                unoptimized={!!uploadId}
                 draggable={false}
                 className="h-auto w-full select-none"
               />

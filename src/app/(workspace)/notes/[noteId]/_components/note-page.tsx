@@ -15,7 +15,7 @@ import { ItemNotFound } from "../../../../_components/item-not-found";
 import { NoteEditorSkeleton } from "./note-skeleton";
 import { TemplatePage } from "./template-page";
 import { BrainstormPage } from "./brainstorm-page";
-import { getTemplate } from "@/lib/templates";
+import { useTemplate } from "@/hooks/use-uploaded-templates";
 import { editorExtensions } from "./editor-extensions";
 import type { NoteDocumentSession } from "@/state/note-document";
 import type { Workspace } from "@/state/workspace";
@@ -35,9 +35,11 @@ export function NotePage({ noteId }: { noteId: string }) {
   const loaded = useValue(store.noteSync$.isLoaded);
   const trail = useValue(() => note ? store.getTrail(note.folderId) : []);
   const online = useValue(store.online$);
+  const { template, loading, missing } = useTemplate(note?.templateKey);
   if (!note || note.deleted || !trail.length) return loaded ? <ItemNotFound kind="note" /> : <p className="p-6" role="status">{online ? "Downloading note…" : "This note is not available on this device yet."}</p>;
   // A template note stores answers as fields, so it never opens the editor.
-  const template = getTemplate(note.templateKey);
+  if (loading) return <p className="p-6" role="status">{online ? "Loading form…" : "Uploaded forms open when you're online."}</p>;
+  if (missing) return <p className="p-6" role="status">The uploaded template this form was made from has been deleted.</p>;
   if (template?.kind === "tasks") return <BrainstormPage key={noteId} noteId={noteId} />;
   if (template) return <TemplatePage key={noteId} noteId={noteId} template={template} />;
   return <OpenNote key={noteId} noteId={noteId} />;

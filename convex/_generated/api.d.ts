@@ -19,6 +19,7 @@ import type * as global_queries from "../global/queries.js";
 import type * as global_sync_model from "../global/sync_model.js";
 import type * as global_todo_calendar from "../global/todo_calendar.js";
 import type * as global_todo_link from "../global/todo_link.js";
+import type * as global_uploaded_templates from "../global/uploaded_templates.js";
 import type * as http from "../http.js";
 import type * as mcp from "../mcp.js";
 import type * as model from "../model.js";
@@ -26,6 +27,7 @@ import type * as money_http from "../money_http.js";
 import type * as note_actions from "../note/actions.js";
 import type * as note_mutations from "../note/mutations.js";
 import type * as note_queries from "../note/queries.js";
+import type * as template_editor_mutations from "../template_editor/mutations.js";
 import type * as todo_http from "../todo_http.js";
 import type * as validators from "../validators.js";
 
@@ -47,6 +49,7 @@ declare const fullApi: ApiFromModules<{
   "global/sync_model": typeof global_sync_model;
   "global/todo_calendar": typeof global_todo_calendar;
   "global/todo_link": typeof global_todo_link;
+  "global/uploaded_templates": typeof global_uploaded_templates;
   http: typeof http;
   mcp: typeof mcp;
   model: typeof model;
@@ -54,6 +57,7 @@ declare const fullApi: ApiFromModules<{
   "note/actions": typeof note_actions;
   "note/mutations": typeof note_mutations;
   "note/queries": typeof note_queries;
+  "template_editor/mutations": typeof template_editor_mutations;
   todo_http: typeof todo_http;
   validators: typeof validators;
 }>;
