@@ -1,11 +1,9 @@
 "use client";
 
 import Image from "next/image";
-import { useRef, useState } from "react";
-import { CheckIcon, FileUpIcon, ListTodoIcon } from "lucide-react";
+import { useState } from "react";
+import { CheckIcon, LayoutTemplateIcon, ListTodoIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Spinner } from "@/components/ui/spinner";
-import { toast } from "@/components/ui/toast";
 import {
   Dialog,
   DialogContent,
@@ -23,16 +21,15 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { useCreateNote } from "@/hooks/use-create-note";
-import { useUploadedTemplates, useUploadTemplate } from "@/hooks/use-uploaded-templates";
+import { useUploadedTemplates } from "@/hooks/use-uploaded-templates";
 import { templates as builtIn } from "@/lib/templates";
-import { templateEditorHref } from "@/lib/search-params/template-editor";
 import { toPdfTemplate, uploadedTemplateId } from "@/lib/templates/uploaded";
 import { useWorkspaceRouter } from "@/state/navigation";
 
 /**
  * Lists templates beside a large preview of the selected one. Using a template
- * creates a note that opens the form itself, ready to fill in. Uploading a PDF
- * adds a template and opens it for marking out its fields.
+ * creates a note that opens the form itself, ready to fill in. Templates are
+ * uploaded and edited on the Templates page.
  */
 export function TemplatePickerDialog({
   folderId,
@@ -46,28 +43,14 @@ export function TemplatePickerDialog({
   const createNote = useCreateNote();
   const router = useWorkspaceRouter();
   const uploaded = useUploadedTemplates();
-  const upload = useUploadTemplate();
-  const fileInput = useRef<HTMLInputElement>(null);
-  const [uploading, setUploading] = useState(false);
   const templates = [...builtIn, ...(uploaded ?? []).map(toPdfTemplate)];
   const [selectedKey, setSelectedKey] = useState(templates[0]?.key);
   const selected = templates.find((template) => template.key === selectedKey);
   const selectedUploadId = uploadedTemplateId(selected?.key);
 
-  function editFields(id: string) {
+  function manageTemplates() {
     onOpenChange(false);
-    router.push(templateEditorHref(id, { folder: folderId }));
-  }
-
-  async function uploadPdf(file: File) {
-    setUploading(true);
-    try {
-      editFields(await upload(file));
-    } catch (cause) {
-      toast.add({ type: "error", title: "Unable to upload the PDF", description: cause instanceof Error ? cause.message : "Please retry." });
-    } finally {
-      setUploading(false);
-    }
+    router.push("/templates");
   }
 
   async function use() {
@@ -134,20 +117,9 @@ export function TemplatePickerDialog({
                 );
               })}
             </ItemGroup>
-            <input
-              ref={fileInput}
-              type="file"
-              accept="application/pdf"
-              hidden
-              onChange={(event) => {
-                const file = event.target.files?.[0];
-                event.target.value = "";
-                if (file) void uploadPdf(file);
-              }}
-            />
-            <Button variant="outline" disabled={uploading} onClick={() => fileInput.current?.click()}>
-              {uploading ? <Spinner data-icon="inline-start" /> : <FileUpIcon data-icon="inline-start" />}
-              {uploading ? "Preparing pages…" : "Upload a PDF"}
+            <Button variant="ghost" className="self-start" onClick={manageTemplates}>
+              <LayoutTemplateIcon data-icon="inline-start" />
+              Upload or edit templates
             </Button>
           </div>
 
@@ -171,11 +143,6 @@ export function TemplatePickerDialog({
                 <Button variant="outline" onClick={() => onOpenChange(false)}>
                   Cancel
                 </Button>
-                {selectedUploadId && (
-                  <Button variant="outline" onClick={() => editFields(selectedUploadId)}>
-                    Edit fields
-                  </Button>
-                )}
                 <Button onClick={() => void use()}>Use template</Button>
               </DialogFooter>
             </div>

@@ -44,16 +44,16 @@ test("an uploaded template keeps its fields, only for its owner", async () => {
   const name = { kind: "text" as const, id: "a", label: "Name", rect };
   const paid = { kind: "choice" as const, id: "b", label: "Paid", options: [{ value: "Yes", rect }, { value: "No", rect: { ...rect, x: 200 } }] };
   const fields = [name, paid];
-  await owner.mutation(api.template_editor.mutations.saveUploadedTemplate, { id, name: "Lease", fields });
+  await owner.mutation(api.template_editor.mutations.saveUploadedTemplate, { id, name: "Lease", description: "Two-page lease", fields });
   const [saved] = await owner.query(api.global.queries.uploadedTemplates, {});
-  expect(saved).toMatchObject({ id, name: "Lease", pageSize, fields });
+  expect(saved).toMatchObject({ id, name: "Lease", description: "Two-page lease", pageSize, fields });
   expect(await other.query(api.global.queries.uploadedTemplates, {})).toEqual([]);
 
-  await expect(other.mutation(api.template_editor.mutations.saveUploadedTemplate, { id, name: "Mine", fields: [] }))
+  await expect(other.mutation(api.template_editor.mutations.saveUploadedTemplate, { id, name: "Mine", description: "", fields: [] }))
     .rejects.toThrow("Template not found");
-  await expect(owner.mutation(api.template_editor.mutations.saveUploadedTemplate, { id, name: "Lease", fields: [{ ...name, rect: { ...rect, page: 2 } }] }))
+  await expect(owner.mutation(api.template_editor.mutations.saveUploadedTemplate, { id, name: "Lease", description: "", fields: [{ ...name, rect: { ...rect, page: 2 } }] }))
     .rejects.toThrow("outside its page");
-  await expect(owner.mutation(api.template_editor.mutations.saveUploadedTemplate, { id, name: "Lease", fields: [name, name] }))
+  await expect(owner.mutation(api.template_editor.mutations.saveUploadedTemplate, { id, name: "Lease", description: "", fields: [name, name] }))
     .rejects.toThrow("its own id");
 
   await owner.mutation(api.template_editor.mutations.deleteUploadedTemplate, { id });

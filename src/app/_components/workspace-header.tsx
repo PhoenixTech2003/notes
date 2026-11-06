@@ -26,13 +26,18 @@ export function WorkspaceHeaderBar({ children }: { children?: ReactNode }) {
   );
 }
 
-/** `trail` holds the folders above the current page, outermost first. */
+/**
+ * `trail` holds the folders above the current page, outermost first; `parents`
+ * holds other pages above it, such as Templates above a template.
+ */
 export function WorkspaceHeader({
   trail,
+  parents = [],
   current,
   children,
 }: {
   trail: Folder[];
+  parents?: { label: string; href: string }[];
   current?: string;
   children?: ReactNode;
 }) {
@@ -43,6 +48,7 @@ export function WorkspaceHeader({
       label: folder.name,
       href: `/folders/${folder.id}`,
     })),
+    ...parents.map((parent) => ({ key: parent.href, ...parent })),
   ];
   const last = current ?? crumbs.pop()?.label;
 

@@ -9,6 +9,7 @@ export const uploadedTemplateId = (key: string | null | undefined) =>
 export type UploadedTemplate = {
   id: string;
   name: string;
+  description: string;
   createdAt: number;
   pdf: string;
   pageSize: PdfTemplate["pageSize"];
@@ -16,13 +17,17 @@ export type UploadedTemplate = {
   fields: TemplateField[];
 };
 
+/** "2 pages, 14 fields" */
+export const templateCounts = ({ pages, fields }: { pages: readonly unknown[]; fields: readonly unknown[] }) =>
+  `${pages.length} ${pages.length === 1 ? "page" : "pages"}, ${fields.length} ${fields.length === 1 ? "field" : "fields"}`;
+
 /** An uploaded template in the same shape as the built-in PDF templates. */
 export function toPdfTemplate(template: UploadedTemplate): PdfTemplate {
   return {
     kind: "pdf",
     key: uploadedTemplateKey(template.id),
     name: template.name,
-    description: `Your uploaded PDF · ${template.pages.length} ${template.pages.length === 1 ? "page" : "pages"}, ${template.fields.length} ${template.fields.length === 1 ? "field" : "fields"}`,
+    description: template.description || templateCounts(template),
     title: () => template.name,
     pdf: template.pdf,
     pageSize: template.pageSize,
@@ -35,7 +40,7 @@ export function toPdfTemplate(template: UploadedTemplate): PdfTemplate {
 const PAGE_IMAGE_WIDTH = 1654;
 
 /** Reads a PDF in the browser and renders each page as a PNG, for uploading as a template. */
-export async function renderPdfPages(file: File, maxPages: number) {
+export async function renderPdfPages(file: File, maxPages: number, onPage?: (page: number, pages: number) => void) {
   const pdfjs = await import("pdfjs-dist");
   pdfjs.GlobalWorkerOptions.workerSrc = new URL("pdfjs-dist/build/pdf.worker.min.mjs", import.meta.url).toString();
   const loading = pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()) });
@@ -45,6 +50,7 @@ export async function renderPdfPages(file: File, maxPages: number) {
     let pageSize: PdfTemplate["pageSize"] | null = null;
     const images: { blob: Blob; width: number; height: number }[] = [];
     for (let number = 1; number <= document.numPages; number++) {
+      onPage?.(number, document.numPages);
       const page = await document.getPage(number);
       // Answers are written at page coordinates on download, which only line up
       // with the image when the page is neither rotated nor cropped.

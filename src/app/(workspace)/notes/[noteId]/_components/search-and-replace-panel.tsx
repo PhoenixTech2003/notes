@@ -33,7 +33,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
-import { ToolButton } from "./editor-controls";
+import { ToolButton } from "../../../../_components/editor-controls";
 
 const REGEX_SYNTAX_URL = "https://github.com/google/re2/wiki/Syntax";
 

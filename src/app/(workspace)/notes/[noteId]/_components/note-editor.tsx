@@ -88,7 +88,7 @@ import {
 import { downloadFile, downloadPdf, pluralize } from "@/lib/utils";
 import { SpellCheck, spellCheckKey } from "./spell-check";
 import { EditorContextMenu } from "./editor-context-menu";
-import { ToolButton, ToolDivider } from "./editor-controls";
+import { ToolButton, ToolDivider } from "../../../../_components/editor-controls";
 import {
   CODE_LANGUAGES,
   TABLE_ACTION_GROUPS,

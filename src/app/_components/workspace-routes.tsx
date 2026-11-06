@@ -9,11 +9,13 @@ import { FolderPage } from "../(workspace)/folders/[folderId]/_components/folder
 import { NotePage } from "../(workspace)/notes/[noteId]/_components/note-page";
 import { SearchPage } from "../(workspace)/search/_components/search-page";
 import { TemplateEditorPage } from "../(workspace)/templates/[templateId]/_components/template-editor-page";
+import { TemplatesPage } from "../(workspace)/templates/_components/templates-page";
 import { ItemNotFound } from "./item-not-found";
 export function WorkspaceRoutes() {
   const pathname = usePathname();
   if (pathname === "/") return <HomePage />;
   if (pathname === "/search") return <SearchPage />;
+  if (pathname === "/templates") return <TemplatesPage />;
   if (pathname === "/connect/todo") return <ConnectTodoPage />;
   if (pathname === "/connect/agent") return <ConnectAgentPage />;
   if (pathname === "/connect/money") return <ConnectMoneyPage />;

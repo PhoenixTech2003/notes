@@ -52,6 +52,8 @@ export const templateFieldValidator = v.union(
 export const uploadedTemplateFields = {
   ownerId: v.string(),
   name: v.string(),
+  /** Shown with the template where templates are listed. */
+  description: v.optional(v.string()),
   pdfId: v.id("_storage"),
   /** Page size in PDF points; every page has this size. */
   pageSize: v.object({ width: v.number(), height: v.number() }),

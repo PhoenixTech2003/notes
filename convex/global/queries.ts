@@ -90,6 +90,7 @@ export const uploadedTemplates = query({
   returns: v.array(v.object({
     id: v.id("uploadedTemplates"),
     name: v.string(),
+    description: v.string(),
     createdAt: v.number(),
     pdf: v.string(),
     pageSize: v.object({ width: v.number(), height: v.number() }),
@@ -104,6 +105,7 @@ export const uploadedTemplates = query({
     return Promise.all(rows.map(async (row) => ({
       id: row._id,
       name: row.name,
+      description: row.description ?? "",
       createdAt: row._creationTime,
       pdf: (await ctx.storage.getUrl(row.pdfId)) ?? "",
       pageSize: row.pageSize,

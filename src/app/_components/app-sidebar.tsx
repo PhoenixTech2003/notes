@@ -1,13 +1,14 @@
 "use client";
 
 import { AppIcon } from "@/app/_components/app-icon";
-import { WorkspaceLink as Link, signOut, useWorkspaceRouter } from "@/state/navigation";
+import { WorkspaceLink as Link, signOut, useWorkspacePathname, useWorkspaceRouter } from "@/state/navigation";
 import { useState } from "react";
 import { useAction, useQuery } from "convex/react";
 import {
   BotIcon,
   ChevronsUpDownIcon,
   FolderPlusIcon,
+  LayoutTemplateIcon,
   LinkIcon,
   LogOutIcon,
   SearchIcon,
@@ -52,6 +53,7 @@ export function AppSidebar() {
   const openSearch = useOpenSearch();
   const { setOpenMobile } = useSidebar();
   const modifierKey = useModifierKey();
+  const pathname = useWorkspacePathname();
 
   return (
     <Sidebar>
@@ -82,6 +84,15 @@ export function AppSidebar() {
                   <Kbd>{modifierKey}</Kbd>
                   <Kbd>K</Kbd>
                 </KbdGroup>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+            <SidebarMenuItem>
+              <SidebarMenuButton
+                isActive={pathname === "/templates" || pathname.startsWith("/templates/")}
+                render={<Link href="/templates" onClick={() => setOpenMobile(false)} />}
+              >
+                <LayoutTemplateIcon />
+                <span>Templates</span>
               </SidebarMenuButton>
             </SidebarMenuItem>
           </SidebarMenu>

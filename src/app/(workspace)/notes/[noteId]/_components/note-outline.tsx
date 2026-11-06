@@ -5,7 +5,7 @@ import { useEditorState, type Editor } from "@tiptap/react";
 import { ChevronDownIcon, XIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { ToolButton } from "./editor-controls";
+import { ToolButton } from "../../../../_components/editor-controls";
 import {
   foldedHeadings,
   foldsHiding,

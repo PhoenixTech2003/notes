@@ -26,7 +26,7 @@ export function useTemplate(key: string | null | undefined) {
 const MAX_PAGES = 30;
 const MAX_PDF_BYTES = 20 * 1024 * 1024;
 
-/** Uploads a PDF and its rendered pages as a new template; resolves to its id. */
+/** Uploads a PDF and its rendered pages as a new template; resolves to its id. `onProgress` describes each step. */
 export function useUploadTemplate() {
   const generateUploadUrl = useMutation(api.global.mutations.generateTemplateUploadUrl);
   const create = useMutation(api.global.mutations.createUploadedTemplate);
@@ -37,10 +37,11 @@ export function useUploadTemplate() {
     return ((await response.json()) as { storageId: Id<"_storage"> }).storageId;
   }
 
-  return async (file: File) => {
+  return async (file: File, onProgress?: (step: string) => void) => {
     if (file.type !== "application/pdf") throw new Error("Choose a PDF file.");
     if (file.size > MAX_PDF_BYTES) throw new Error("Use a PDF under 20 MB.");
-    const { pageSize, images } = await renderPdfPages(file, MAX_PAGES);
+    const { pageSize, images } = await renderPdfPages(file, MAX_PAGES, (page, pages) => onProgress?.(`Reading page ${page} of ${pages}`));
+    onProgress?.("Uploading");
     const pdfId = await store(file);
     const pages = [];
     for (const image of images) pages.push({ storageId: await store(image.blob), width: image.width, height: image.height });

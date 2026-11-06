@@ -27,6 +27,16 @@ images with inputs positioned over the printed boxes and lines, and
 "Download PDF" writes the answers onto the original with pdf-lib at the same
 coordinates.
 
+Built-in templates ship with the app. Users can also upload their own PDF on
+the Templates page (`/templates`): the browser renders each page with pdf.js,
+the PDF and page images go to Convex file storage, and the `uploadedTemplates`
+table holds the name, description, page size and field map, which the editor
+at `/templates/<id>` draws and saves. Notes made from an upload carry
+`templateKey: "upload:<id>"` and load the template online. PDFs with mixed
+page sizes or rotated or cropped pages are refused, since answers would be
+written in the wrong place. Deleting an upload removes its files; notes made
+from it keep their answers but can no longer open.
+
 Answers live in `notes.templateValues` and sync as metadata, not as editor
 content, so a template note never opens an Automerge document. Each answered
 field is its own persisted intent, and Convex merges per field: two devices
