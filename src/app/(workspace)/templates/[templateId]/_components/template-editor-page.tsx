@@ -15,6 +15,7 @@ import {
   duplicated,
   FIELD_KINDS,
   nudged,
+  pasted,
   sized,
   withRect,
   type EditableField,
@@ -35,6 +36,9 @@ import { FieldSheet } from "./field-sheet";
 const TEMPLATES = [{ label: "Templates", href: "/templates" }];
 /** Page width at 100% zoom, in CSS pixels. */
 const PAGE_WIDTH = 820;
+// Copied fields outlive the editor, so a field can be pasted into another template.
+let clipboard: { field: EditableField; pastes: number } | null = null;
+
 const SHORTCUTS: Record<string, Tool> = {
   v: "select",
   ...Object.fromEntries(FIELD_KINDS.map(({ kind, shortcut }) => [shortcut.toLowerCase(), kind])),
@@ -96,6 +100,7 @@ function TemplateEditor({ template }: { template: UploadedTemplate }) {
   const [zoom, setZoom] = useState(1);
   const [saving, setSaving] = useState(false);
   const [dialog, setDialog] = useState<"fill" | "delete" | null>(null);
+  const [canPaste, setCanPaste] = useState(() => clipboard !== null);
 
   const selected = fields.find((field) => field.id === selectedId) ?? null;
   const dirty = JSON.stringify({ name, description, fields }) !== saved;
@@ -147,6 +152,26 @@ function TemplateEditor({ template }: { template: UploadedTemplate }) {
     const copy = duplicated(selected, pageSize);
     change([...fields, copy]);
     select(copy.id);
+  }
+
+  function copySelected() {
+    if (!selected) return;
+    clipboard = { field: structuredClone(selected), pastes: 0 };
+    setCanPaste(true);
+  }
+
+  function cutSelected() {
+    copySelected();
+    removeSelected();
+  }
+
+  /** Pastes the copied field, each paste a little lower and to the right of the last. */
+  function paste() {
+    if (!clipboard) return;
+    clipboard.pastes += 1;
+    const copy = pasted(clipboard.field, template.pages.length, pageSize, clipboard.pastes * 10);
+    change([...fields, copy]);
+    select(copy.id, true);
   }
 
   function draw(drawn: FieldRect) {
@@ -207,6 +232,13 @@ function TemplateEditor({ template }: { template: UploadedTemplate }) {
       } else if (mod && key === "y") {
         event.preventDefault();
         redo();
+      } else if (mod && (key === "c" || key === "x") && selected && !window.getSelection()?.toString()) {
+        event.preventDefault();
+        if (key === "c") copySelected();
+        else cutSelected();
+      } else if (mod && key === "v" && clipboard) {
+        event.preventDefault();
+        paste();
       } else if (mod && key === "d") {
         event.preventDefault();
         duplicateSelected();
@@ -265,6 +297,10 @@ function TemplateEditor({ template }: { template: UploadedTemplate }) {
         onUndo={undo}
         onRedo={redo}
         hasSelection={!!selected}
+        canPaste={canPaste}
+        onCopy={copySelected}
+        onCut={cutSelected}
+        onPaste={paste}
         onDuplicate={duplicateSelected}
         onDelete={removeSelected}
         zoom={zoom}

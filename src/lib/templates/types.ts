@@ -7,12 +7,16 @@ export type FieldRect = {
   height: number;
 };
 
+/** How a field's answer is written: ink as `#rrggbb`, size in points. Unset uses the form's defaults. */
+type Ink = { color?: string };
+type Lettering = Ink & { fontSize?: number };
+
 /**
  * An editable spot on the printed form. Every value is stored as a string:
  * text as typed, a ticked box as "Yes", a choice as the chosen option.
  */
 export type TemplateField =
-  | {
+  | ({
       kind: "text";
       id: string;
       label: string;
@@ -21,15 +25,15 @@ export type TemplateField =
       cells?: number;
       /** Keeps typed case; box fields are otherwise BLOCK letters. */
       anyCase?: boolean;
-    }
-  | { kind: "signature"; id: string; label: string; rect: FieldRect }
-  | { kind: "check"; id: string; label: string; rect: FieldRect }
-  | {
+    } & Lettering)
+  | ({ kind: "signature"; id: string; label: string; rect: FieldRect } & Lettering)
+  | ({ kind: "check"; id: string; label: string; rect: FieldRect } & Ink)
+  | ({
       kind: "choice";
       id: string;
       label: string;
       options: readonly { value: string; rect: FieldRect }[];
-    };
+    } & Ink);
 
 type TemplateInfo = {
   /** Stored on the note as `templateKey`; never renamed once released. */

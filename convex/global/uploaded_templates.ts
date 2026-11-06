@@ -55,6 +55,10 @@ export function checkFields(template: Doc<"uploadedTemplates">, fields: Field[])
       if (rects.some((rect) => rect.page !== rects[0].page))
         throw new ConvexError(`Keep the options of "${field.label}" on one page`);
     }
+    if (field.color !== undefined && !/^#[0-9a-f]{6}$/i.test(field.color))
+      throw new ConvexError(`"${field.label}" needs a colour like #15296f`);
+    if ((field.kind === "text" || field.kind === "signature") && field.fontSize !== undefined && !(field.fontSize >= 4 && field.fontSize <= 36))
+      throw new ConvexError(`"${field.label}" needs a text size from 4 to 36 points`);
     if (field.kind === "text" && field.cells !== undefined && !(Number.isInteger(field.cells) && field.cells >= 1 && field.cells <= 200))
       throw new ConvexError(`"${field.label}" needs 1 to 200 boxes`);
     for (const rect of rects)

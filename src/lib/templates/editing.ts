@@ -37,9 +37,11 @@ export const boxesFor = (rect: FieldRect) => Math.min(Math.max(Math.round(rect.w
 /** `field` turned into another single-box kind, keeping its id, label and place. */
 export function withKind(field: EditableField, kind: FieldKind): EditableField {
   if (field.kind === "choice" || kind === "choice") return field;
-  const { id, label, rect } = field;
-  if (kind === "boxes") return { kind: "text", id, label, rect, cells: boxesFor(rect) };
-  return { kind, id, label, rect };
+  const { id, label, rect, color } = field;
+  const fontSize = field.kind === "text" || field.kind === "signature" ? field.fontSize : undefined;
+  if (kind === "boxes") return { kind: "text", id, label, rect, cells: boxesFor(rect), color, fontSize };
+  if (kind === "text" || kind === "signature") return { kind, id, label, rect, color, fontSize };
+  return { kind, id, label, rect, color };
 }
 
 const round = (value: number) => Math.round(value * 10) / 10;
@@ -93,3 +95,90 @@ export function createField(kind: FieldKind, rect: FieldRect, fields: readonly E
 /** A copy of `field` just below it, with a new id. */
 export const duplicated = (field: EditableField, page: PageSize): EditableField =>
   ({ ...nudged(field, 0, 16, page), id: newFieldId(), label: `${field.label} copy` });
+
+/** Ink presets for answers: the default ballpoint blue, then black, red and green. */
+export const INK_SWATCHES = [
+  { value: "#15296f", label: "Ballpoint blue" },
+  { value: "#1f2124", label: "Black" },
+  { value: "#b3261e", label: "Red" },
+  { value: "#2f6b2a", label: "Green" },
+] as const;
+
+/** A pasted copy of `field` on a template with `pages` pages, offset so it doesn't hide the original. */
+export function pasted(field: EditableField, pages: number, page: PageSize, offset: number): EditableField {
+  const onPage = (rect: FieldRect) => ({ ...rect, page: Math.min(rect.page, pages) });
+  const moved = field.kind === "choice"
+    ? { ...field, options: field.options.map((option) => ({ ...option, rect: onPage(option.rect) })) }
+    : { ...field, rect: onPage(field.rect) };
+  return { ...nudged(moved, offset, offset, page), id: newFieldId() };
+}
+
+/** Where boxes can line up: every edge and centre of `rects`, and the page's edges and centre. */
+export function alignmentLines(rects: readonly FieldRect[], page: PageSize) {
+  const x = [0, page.width / 2, page.width];
+  const y = [0, page.height / 2, page.height];
+  for (const rect of rects) {
+    x.push(rect.x, rect.x + rect.width / 2, rect.x + rect.width);
+    y.push(rect.y, rect.y + rect.height / 2, rect.y + rect.height);
+  }
+  return { x, y };
+}
+
+/** The shift within `threshold` that brings one of `anchors` onto one of `lines`, or 0. */
+function closestShift(anchors: number[], lines: number[], threshold: number) {
+  let best = 0;
+  let distance = threshold;
+  for (const anchor of anchors)
+    for (const line of lines)
+      if (Math.abs(line - anchor) <= distance) {
+        distance = Math.abs(line - anchor);
+        best = line - anchor;
+      }
+  return best;
+}
+
+/** Lines that any of `anchors` sits on, for drawing as guides. */
+const touching = (anchors: number[], lines: number[]) =>
+  [...new Set(lines.filter((line) => anchors.some((anchor) => Math.abs(line - anchor) < 0.25)))];
+
+export type Guides = { x: number[]; y: number[] };
+
+/**
+ * `rect` snapped to the nearest alignment lines within `threshold` points.
+ * `edges` says which sides are being dragged: all of them for a move, or the
+ * dragged corner's two sides for a resize.
+ */
+export function snapRect(
+  rect: FieldRect,
+  lines: Guides,
+  threshold: number,
+  edges: { left: boolean; right: boolean; top: boolean; bottom: boolean },
+): { rect: FieldRect; guides: Guides } {
+  const move = edges.left && edges.right;
+  let { x, y, width, height } = rect;
+  const xs = move ? [x, x + width / 2, x + width] : edges.left ? [x] : [x + width];
+  const ys = edges.top && edges.bottom ? [y, y + height / 2, y + height] : edges.top ? [y] : [y + height];
+  const dx = closestShift(xs, lines.x, threshold);
+  const dy = closestShift(ys, lines.y, threshold);
+  if (move) x += dx;
+  else if (edges.left) { x += dx; width -= dx; }
+  else width += dx;
+  if (edges.top && edges.bottom) y += dy;
+  else if (edges.top) { y += dy; height -= dy; }
+  else height += dy;
+  const next = { ...rect, x, y, width: Math.max(width, 2), height: Math.max(height, 2) };
+  return {
+    rect: next,
+    guides: {
+      x: touching(move ? [next.x, next.x + next.width / 2, next.x + next.width] : [edges.left ? next.x : next.x + next.width], lines.x),
+      y: touching(edges.top && edges.bottom ? [next.y, next.y + next.height / 2, next.y + next.height] : [edges.top ? next.y : next.y + next.height], lines.y),
+    },
+  };
+}
+
+/** A point snapped onto alignment lines within `threshold`, with the lines it sits on. */
+export function snapPoint(point: { x: number; y: number }, lines: Guides, threshold: number) {
+  const x = point.x + closestShift([point.x], lines.x, threshold);
+  const y = point.y + closestShift([point.y], lines.y, threshold);
+  return { point: { x, y }, guides: { x: touching([x], lines.x), y: touching([y], lines.y) } };
+}

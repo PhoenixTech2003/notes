@@ -37,5 +37,10 @@ export function cellCount(printed: number, values: Record<string, string>, id: s
   return Number.isInteger(chosen) && chosen > printed ? Math.min(chosen, printed * MAX_CELLS_FACTOR) : printed;
 }
 
+/** The ink answers are written in unless a field sets its own: a dark blue, like a ballpoint. */
+export const DEFAULT_INK = "#15296f";
+/** Smallest and largest text size a field can set, in points. */
+export const FONT_SIZE_RANGE = { min: 4, max: 36 } as const;
+
 /** Signatures are typed text or a drawn/uploaded image stored as a data URL. */
 export const isImageValue = (value: string) => value.startsWith("data:image/");

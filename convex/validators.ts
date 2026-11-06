@@ -36,16 +36,19 @@ export const calendarTodoValidator = v.object({
 
 /** A field's spot on a page, in PDF points from the page's top-left (see `src/lib/templates/types.ts`). */
 const fieldRect = v.object({ page: v.number(), x: v.number(), y: v.number(), width: v.number(), height: v.number() });
+// How an answer is written: ink as #rrggbb and size in points; unset uses the form's defaults.
+const ink = { color: v.optional(v.string()) };
+const lettering = { ...ink, fontSize: v.optional(v.number()) };
 export const templateFieldValidator = v.union(
   v.object({
     kind: v.literal("text"), id: v.string(), label: v.string(), rect: fieldRect,
-    cells: v.optional(v.number()), anyCase: v.optional(v.boolean()),
+    cells: v.optional(v.number()), anyCase: v.optional(v.boolean()), ...lettering,
   }),
-  v.object({ kind: v.literal("signature"), id: v.string(), label: v.string(), rect: fieldRect }),
-  v.object({ kind: v.literal("check"), id: v.string(), label: v.string(), rect: fieldRect }),
+  v.object({ kind: v.literal("signature"), id: v.string(), label: v.string(), rect: fieldRect, ...lettering }),
+  v.object({ kind: v.literal("check"), id: v.string(), label: v.string(), rect: fieldRect, ...ink }),
   v.object({
     kind: v.literal("choice"), id: v.string(), label: v.string(),
-    options: v.array(v.object({ value: v.string(), rect: fieldRect })),
+    options: v.array(v.object({ value: v.string(), rect: fieldRect })), ...ink,
   }),
 );
 /** A PDF form a user uploaded; notes use it with the key `upload:<id>`. */

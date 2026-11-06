@@ -7,7 +7,7 @@ import { CheckIcon, DownloadIcon, MinusIcon, PenLineIcon, PlusIcon, SquareDashed
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { toast } from "@/components/ui/toast";
-import { cellCount, cellsKey, isImageValue, MAX_CELLS_FACTOR } from "@/lib/templates";
+import { cellCount, cellsKey, DEFAULT_INK, isImageValue, MAX_CELLS_FACTOR } from "@/lib/templates";
 import type { FieldRect, PdfTemplate, TemplateField } from "@/lib/templates";
 import { templateEditorHref } from "@/lib/search-params/template-editor";
 import { uploadedTemplateId } from "@/lib/templates/uploaded";
@@ -16,7 +16,7 @@ import { useWorkspaceRouter } from "@/state/navigation";
 import { ItemActionsMenu } from "../../../../_components/item-actions-menu";
 import { WorkspaceHeader } from "../../../../_components/workspace-header";
 import { useWorkspace } from "../../../../_components/workspace-provider";
-import { SIGNATURE_FONT, SIGNATURE_INK, SignatureDialog } from "./signature-dialog";
+import { SIGNATURE_FONT, SignatureDialog } from "./signature-dialog";
 
 const CHECKED = "Yes";
 
@@ -135,7 +135,6 @@ export function TemplatePage({ noteId, template }: { noteId: string; template: P
 
 // Tinted like a PDF form field, so what can be filled in is obvious.
 const FIELD = "absolute bg-sky-500/10 outline-none transition-colors hover:bg-sky-500/20 focus-visible:bg-sky-500/20 focus-visible:ring-1 focus-visible:ring-sky-600";
-const INK = "text-[#15296f]";
 
 /** Renders one field on `page`, or nothing when it belongs to another page. */
 function FormField({
@@ -167,6 +166,9 @@ function FormField({
     height: `${(rect.height / pageSize.height) * 100}%`,
   });
 
+  // Answers are written in the field's own ink, or the form's ballpoint blue.
+  const color = field.color ?? DEFAULT_INK;
+
   if (field.kind === "choice") {
     if (field.options[0].rect.page !== page) return null;
     return (
@@ -177,7 +179,7 @@ function FormField({
             role="radio"
             label={option.value}
             checked={value === option.value}
-            style={position(option.rect)}
+            style={{ ...position(option.rect), color }}
             onToggle={() => onCommit(value === option.value ? "" : option.value)}
           />
         ))}
@@ -191,13 +193,13 @@ function FormField({
         role="checkbox"
         label={field.label}
         checked={value === CHECKED}
-        style={position(field.rect)}
+        style={{ ...position(field.rect), color }}
         onToggle={() => onCommit(value === CHECKED ? "" : CHECKED)}
       />
     );
 
   if (field.kind === "signature")
-    return <SignatureField label={field.label} value={value} style={position(field.rect)} fontSize={pt(18)} onCommit={onCommit} />;
+    return <SignatureField label={field.label} value={value} style={position(field.rect)} fontSize={pt(field.fontSize ?? 18)} color={color} onCommit={onCommit} />;
 
   const input = {
     "aria-label": field.label,
@@ -231,10 +233,11 @@ function FormField({
           {...input}
           maxLength={cells}
           onChange={(event) => onDraftChange(field.anyCase ? event.target.value : event.target.value.toUpperCase())}
-          className={`absolute inset-y-0 left-0 bg-transparent p-0 font-mono outline-none ${INK}`}
+          className="absolute inset-y-0 left-0 bg-transparent p-0 font-mono outline-none"
           style={{
             width: `calc(100% + ${cell})`,
-            fontSize: pt(Math.min(9.5, cellPoints * 0.7)),
+            color,
+            fontSize: pt(field.fontSize ?? Math.min(9.5, cellPoints * 0.7)),
             letterSpacing: `calc(${cell} - 1ch)`,
             paddingLeft: `calc((${cell} - 1ch) / 2)`,
           }}
@@ -257,8 +260,8 @@ function FormField({
     <input
       {...input}
       onChange={(event) => onDraftChange(event.target.value)}
-      className={`${FIELD} ${INK}`}
-      style={{ ...position(field.rect), fontSize: pt(9), paddingInline: pt(2) }}
+      className={FIELD}
+      style={{ ...position(field.rect), color, fontSize: pt(field.kind === "text" ? field.fontSize ?? 9 : 9), paddingInline: pt(2) }}
     />
   );
 }
@@ -269,12 +272,14 @@ function SignatureField({
   value,
   style,
   fontSize,
+  color,
   onCommit,
 }: {
   label: string;
   value: string;
   style: CSSProperties;
   fontSize: string;
+  color: string;
   onCommit: (value: string) => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -291,7 +296,7 @@ function SignatureField({
           // eslint-disable-next-line @next/next/no-img-element -- stored data URL
           <img src={value} alt="" className="max-h-[88%] max-w-[94%] object-contain" />
         ) : value ? (
-          <span className="truncate px-1" style={{ fontFamily: SIGNATURE_FONT, color: SIGNATURE_INK, fontSize }}>{value}</span>
+          <span className="truncate px-1" style={{ fontFamily: SIGNATURE_FONT, color, fontSize }}>{value}</span>
         ) : (
           <span className="flex items-center gap-1 text-xs text-sky-800/70 opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">
             <PenLineIcon className="size-3.5" />
@@ -323,7 +328,7 @@ function Tick({
       role={role}
       aria-checked={checked}
       aria-label={label}
-      className={`${FIELD} ${INK} flex cursor-pointer items-center justify-center`}
+      className={`${FIELD} flex cursor-pointer items-center justify-center`}
       style={style}
       onClick={onToggle}
     >

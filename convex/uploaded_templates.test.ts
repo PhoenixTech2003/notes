@@ -56,6 +56,13 @@ test("an uploaded template keeps its fields, only for its owner", async () => {
   await expect(owner.mutation(api.template_editor.mutations.saveUploadedTemplate, { id, name: "Lease", description: "", fields: [name, name] }))
     .rejects.toThrow("its own id");
 
+  await expect(owner.mutation(api.template_editor.mutations.saveUploadedTemplate, { id, name: "Lease", description: "", fields: [{ ...name, color: "red" }] }))
+    .rejects.toThrow("colour");
+  await expect(owner.mutation(api.template_editor.mutations.saveUploadedTemplate, { id, name: "Lease", description: "", fields: [{ ...name, fontSize: 90 }] }))
+    .rejects.toThrow("text size");
+  await owner.mutation(api.template_editor.mutations.saveUploadedTemplate, { id, name: "Lease", description: "", fields: [{ ...name, color: "#b3261e", fontSize: 12 }] });
+  expect((await owner.query(api.global.queries.uploadedTemplates, {}))[0].fields[0]).toMatchObject({ color: "#b3261e", fontSize: 12 });
+
   await owner.mutation(api.template_editor.mutations.deleteUploadedTemplate, { id });
   expect(await owner.query(api.global.queries.uploadedTemplates, {})).toEqual([]);
   expect(await t.run((ctx) => ctx.storage.getUrl(pdfId))).toBeNull();

@@ -7,8 +7,9 @@ import { Field, FieldDescription, FieldGroup, FieldLabel, FieldLegend, FieldSet 
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
-import type { FieldRect } from "@/lib/templates";
-import { FIELD_KINDS, fieldKind, withKind, type EditableField, type FieldKind } from "@/lib/templates/editing";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { DEFAULT_INK, FONT_SIZE_RANGE, type FieldRect } from "@/lib/templates";
+import { FIELD_KINDS, fieldKind, INK_SWATCHES, withKind, type EditableField, type FieldKind } from "@/lib/templates/editing";
 
 /** Settings for the selected field: its label, kind, place and kind-specific options. */
 export function FieldInspector({
@@ -84,6 +85,8 @@ export function FieldInspector({
         </FieldSet>
       )}
 
+      <AnswerStyle field={field} onChange={onChange} />
+
       {field.kind === "text" && field.cells !== undefined && (
         <>
           <Field>
@@ -133,6 +136,74 @@ export function FieldInspector({
         Delete field
       </Button>
     </FieldGroup>
+  );
+}
+
+/** The size the form uses for a field that doesn't set one, in points. */
+function defaultSize(field: EditableField) {
+  if (field.kind === "signature") return 16;
+  if (field.kind === "text" && field.cells) return Math.round(Math.min(10, (field.rect.width / field.cells) * 0.75) * 2) / 2;
+  return 9;
+}
+
+/** The ink answers are written in and, for written answers, their size. */
+function AnswerStyle({ field, onChange }: { field: EditableField; onChange: (field: EditableField) => void }) {
+  const color = field.color ?? DEFAULT_INK;
+  const written = field.kind === "text" || field.kind === "signature";
+  const custom = field.color !== undefined || (written && field.fontSize !== undefined);
+  return (
+    <FieldSet className="gap-3">
+      <div className="flex items-center justify-between">
+        <FieldLegend variant="label" className="mb-0">{written ? "Answer ink and size" : "Tick ink"}</FieldLegend>
+        {custom && (
+          <Button
+            variant="link"
+            size="xs"
+            className="h-auto px-0 text-muted-foreground"
+            onClick={() => onChange(written ? { ...field, color: undefined, fontSize: undefined } : { ...field, color: undefined })}
+          >
+            Use the form’s style
+          </Button>
+        )}
+      </div>
+      <div className="flex items-center gap-2">
+        <ToggleGroup
+          aria-label="Ink"
+          spacing={1}
+          value={[color]}
+          onValueChange={(value: string[]) => {
+            if (value[0]) onChange({ ...field, color: value[0] === DEFAULT_INK ? undefined : value[0] });
+          }}
+        >
+          {INK_SWATCHES.map((swatch) => (
+            <ToggleGroupItem key={swatch.value} value={swatch.value} aria-label={swatch.label} size="sm" className="px-1.5">
+              <span className="size-4 rounded-full ring-1 ring-black/10" style={{ background: swatch.value }} />
+            </ToggleGroupItem>
+          ))}
+        </ToggleGroup>
+        <Input
+          type="color"
+          aria-label="Other ink colour"
+          className="h-7 w-9 cursor-pointer p-0.5"
+          value={color}
+          onChange={(event) => onChange({ ...field, color: event.target.value === DEFAULT_INK ? undefined : event.target.value })}
+        />
+      </div>
+      {written && (
+        <Field orientation="horizontal" className="gap-3">
+          <FieldLabel htmlFor="field-font-size" className="flex-none">Size</FieldLabel>
+          <NumberInput
+            id="field-font-size"
+            value={field.fontSize ?? defaultSize(field)}
+            min={FONT_SIZE_RANGE.min}
+            max={FONT_SIZE_RANGE.max}
+            step={0.5}
+            onChange={(fontSize) => onChange({ ...field, fontSize })}
+          />
+          <span className="text-sm text-muted-foreground">pt</span>
+        </Field>
+      )}
+    </FieldSet>
   );
 }
 

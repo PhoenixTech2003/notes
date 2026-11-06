@@ -2,6 +2,9 @@
 
 import {
   CircleDotIcon,
+  ClipboardPasteIcon,
+  CopyIcon,
+  ScissorsIcon,
   Columns4Icon,
   CopyPlusIcon,
   MousePointer2Icon,
@@ -38,6 +41,10 @@ export function EditorToolbar({
   onUndo,
   onRedo,
   hasSelection,
+  canPaste,
+  onCopy,
+  onCut,
+  onPaste,
   onDuplicate,
   onDelete,
   zoom,
@@ -50,6 +57,10 @@ export function EditorToolbar({
   onUndo: () => void;
   onRedo: () => void;
   hasSelection: boolean;
+  canPaste: boolean;
+  onCopy: () => void;
+  onCut: () => void;
+  onPaste: () => void;
   onDuplicate: () => void;
   onDelete: () => void;
   zoom: number;
@@ -75,17 +86,26 @@ export function EditorToolbar({
         );
       })}
       <ToolDivider />
-      <ToolButton label="Undo" onClick={onUndo} disabled={!canUndo}>
+      <ToolButton label="Undo (Ctrl+Z)" onClick={onUndo} disabled={!canUndo}>
         <Undo2Icon />
       </ToolButton>
-      <ToolButton label="Redo" onClick={onRedo} disabled={!canRedo}>
+      <ToolButton label="Redo (Ctrl+Shift+Z)" onClick={onRedo} disabled={!canRedo}>
         <Redo2Icon />
       </ToolButton>
       <ToolDivider />
-      <ToolButton label="Duplicate field" onClick={onDuplicate} disabled={!hasSelection}>
+      <ToolButton label="Copy field (Ctrl+C)" onClick={onCopy} disabled={!hasSelection}>
+        <CopyIcon />
+      </ToolButton>
+      <ToolButton label="Cut field (Ctrl+X)" onClick={onCut} disabled={!hasSelection}>
+        <ScissorsIcon />
+      </ToolButton>
+      <ToolButton label="Paste field (Ctrl+V)" onClick={onPaste} disabled={!canPaste}>
+        <ClipboardPasteIcon />
+      </ToolButton>
+      <ToolButton label="Duplicate field (Ctrl+D)" onClick={onDuplicate} disabled={!hasSelection}>
         <CopyPlusIcon />
       </ToolButton>
-      <ToolButton label="Delete field" onClick={onDelete} disabled={!hasSelection}>
+      <ToolButton label="Delete field (Delete)" onClick={onDelete} disabled={!hasSelection}>
         <Trash2Icon />
       </ToolButton>
 
