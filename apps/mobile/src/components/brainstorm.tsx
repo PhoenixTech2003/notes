@@ -1,7 +1,8 @@
 import { useAction, useQuery } from "convex/react";
 import { ArrowUp, Send } from "lucide-react-native";
 import { useState } from "react";
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, TextInput, View } from "react-native";
+import { KeyboardAvoidingView, useKeyboardState } from "react-native-keyboard-controller";
 import Animated, { FadeIn, FadeOut, LinearTransition } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { api } from "@convex/_generated/api";
@@ -23,6 +24,7 @@ export function Brainstorm({ note }: { note: Note }) {
   const { actions } = useWorkspace();
   const connection = useQuery(api.global.queries.todoConnection);
   const send = useAction(api.note.actions.sendToTodo);
+  const keyboardOpen = useKeyboardState((state) => state.isVisible);
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
   const tasks = readTasks(note.templateValues);
@@ -102,7 +104,7 @@ export function Brainstorm({ note }: { note: Note }) {
   };
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: theme.background }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: theme.background }} behavior="padding">
       <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={{ padding: 20, gap: 20 }}>
         <TextInput
           key={note.title}
@@ -144,7 +146,7 @@ export function Brainstorm({ note }: { note: Note }) {
           </Docket>
         )}
       </ScrollView>
-      <View style={[styles.composer, { paddingBottom: Math.max(insets.bottom, 12), borderTopColor: theme.hairline, backgroundColor: theme.background }]}>
+      <View style={[styles.composer, { paddingBottom: keyboardOpen ? 12 : Math.max(insets.bottom, 12), borderTopColor: theme.hairline, backgroundColor: theme.background }]}>
         <View style={[styles.composerField, { borderColor: theme.controlBorder, backgroundColor: theme.card }]}>
           <TextInput
             value={draft}

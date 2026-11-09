@@ -93,14 +93,48 @@ function UserWorkspace({ user, authenticated, children }: { user: User; authenti
     };
   }, [store]);
 
-  const folders = useValue(store.folders$);
-  const notes = useValue(store.notes$);
+  const [snapshots] = useState(() => ({ folders: snapshot<Folder>(), notes: snapshot<Note>() }));
+  const folders = useValue(() => snapshots.folders(store.folders$.get()));
+  const notes = useValue(() => snapshots.notes(store.notes$.get()));
   const loaded = useValue(() => store.folderSync$.isLoaded.get() && store.noteSync$.isLoaded.get());
   const workspace = useMemo<Workspace>(
-    () => ({ store, user, online, ready: loaded || !online, folders: folders ?? {}, notes: notes ?? {}, actions: store.actions }),
+    () => ({ store, user, online, ready: loaded || !online, folders, notes, actions: store.actions }),
     [store, user, online, loaded, folders, notes],
   );
   return <WorkspaceContext value={workspace}>{children}</WorkspaceContext>;
+}
+
+/**
+ * Legend changes records in place, so a pulled edit keeps every object's
+ * identity and memoized screens (React Compiler) never see it. This copies
+ * the records that changed and keeps the rest, so identity means "unchanged".
+ */
+function snapshot<T>() {
+  let previous: Record<string, T> = {};
+  return (records: Record<string, T> | undefined) => {
+    const next: Record<string, T> = {};
+    let changed = Object.keys(previous).length !== Object.keys(records ?? {}).length;
+    for (const [id, record] of Object.entries(records ?? {})) {
+      const same = id in previous && equal(previous[id], record);
+      next[id] = same ? previous[id] : copy(record);
+      if (!same) changed = true;
+    }
+    if (changed) previous = next;
+    return previous;
+  };
+}
+
+const copy = <T,>(value: T): T =>
+  value && typeof value === "object"
+    ? (Array.isArray(value) ? value.map(copy) : Object.fromEntries(Object.entries(value).map(([k, v]) => [k, copy(v)]))) as T
+    : value;
+
+function equal(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (!a || !b || typeof a !== "object" || typeof b !== "object" || Array.isArray(a) !== Array.isArray(b)) return false;
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length &&
+    keys.every((key) => equal((a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key]));
 }
 
 /** Live folders under `parentId`, then live notes in it. */

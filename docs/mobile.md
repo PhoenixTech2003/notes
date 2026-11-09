@@ -35,6 +35,11 @@ Legend also ships CommonJS and ESM builds, and Metro picks one per import
 site; `metro.config.js` always resolves the ESM build, since two Legend cores
 leave the replica unable to sync.
 
+Legend changes records in place, and the React Compiler memoizes screens by
+identity, so `src/lib/workspace.tsx` hands screens a snapshot in which only
+records that changed get new objects; otherwise pulled edits show only after
+a remount.
+
 A cloud in every screen's header shows sync: synced, syncing, offline or
 needing attention. It opens the account sheet, which explains the state and
 offers to retry.
