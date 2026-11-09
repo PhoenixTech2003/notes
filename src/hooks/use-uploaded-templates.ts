@@ -4,7 +4,8 @@ import { useMutation, useQuery } from "convex/react";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
 import { getTemplate } from "@/lib/templates";
-import { renderPdfPages, toPdfTemplate, uploadedTemplateId, type UploadedTemplate } from "@/lib/templates/uploaded";
+import { renderPdfPages } from "@/lib/templates/render-pdf";
+import { toPdfTemplate, uploadedTemplateId, type UploadedTemplate } from "@/lib/templates/uploaded";
 
 /** The user's uploaded PDF templates; undefined while loading. */
 export function useUploadedTemplates(): UploadedTemplate[] | undefined {
