@@ -2,7 +2,6 @@ import * as Haptics from "expo-haptics";
 import { Search, X, type LucideIcon } from "lucide-react-native";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
-  KeyboardAvoidingView,
   Platform,
   Pressable,
   ScrollView,
@@ -17,6 +16,7 @@ import {
   type TextProps,
   type ViewStyle,
 } from "react-native";
+import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import Animated, { FadeIn, LinearTransition } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { fonts, useTheme } from "~/lib/theme";
@@ -269,7 +269,7 @@ export function SheetBody({ children }: { children: ReactNode }) {
   const insets = useSafeAreaInsets();
   const theme = useTheme();
   return (
-    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: theme.card }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: theme.card }} behavior="padding">
       <ScrollView
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"

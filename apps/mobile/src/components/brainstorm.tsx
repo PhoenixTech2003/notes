@@ -1,4 +1,5 @@
 import { useAction, useQuery } from "convex/react";
+import { router } from "expo-router";
 import { ArrowUp, Send } from "lucide-react-native";
 import { useState } from "react";
 import { Pressable, ScrollView, StyleSheet, TextInput, View } from "react-native";
@@ -16,7 +17,7 @@ import { useWorkspace, type Note } from "~/lib/workspace";
 /**
  * A brainstorming note's tasks: write ideas down, tick them off, and send them
  * to the note's To-do list. Due dates, reminders and subtasks set on the web
- * show here; editing them stays on the web.
+ * show here; tapping a task opens it to edit.
  */
 export function Brainstorm({ note }: { note: Note }) {
   const theme = useTheme();
@@ -64,13 +65,16 @@ export function Brainstorm({ note }: { note: Note }) {
     return (
       <Animated.View key={task.id} entering={FadeIn.duration(180)} exiting={FadeOut.duration(120)} layout={LinearTransition.duration(220)}>
         <Pressable
+          accessibilityRole="button"
+          accessibilityHint="Opens the task to edit it"
+          onPress={() => router.push({ pathname: "/task", params: { noteId: note.id, taskId: task.id } })}
           onLongPress={() =>
             showDialog(`Delete ${task.title || "this task"}?`, undefined, [
               { text: "Cancel", style: "cancel" },
               { text: "Delete", style: "destructive", onPress: () => save(removeTaskValues(tasks, task)) },
             ])
           }
-          style={[styles.task, { borderTopColor: theme.hairline }]}
+          style={({ pressed }) => [styles.task, { borderTopColor: theme.hairline, backgroundColor: pressed ? theme.muted : "transparent" }]}
         >
           <View style={{ paddingTop: 2 }}>
             <Checkbox
@@ -81,19 +85,9 @@ export function Brainstorm({ note }: { note: Note }) {
             />
           </View>
           <View style={{ flex: 1, gap: 4 }}>
-            <TextInput
-              defaultValue={task.title}
-              editable={!task.transferred}
-              multiline
-              placeholder="Untitled task"
-              placeholderTextColor={theme.mutedForeground}
-              selectionColor={theme.accent}
-              onEndEditing={(event) => {
-                const title = event.nativeEvent.text.trim();
-                if (title !== task.title) save(entryValues(task.id, { title }));
-              }}
-              style={[styles.title, { color: task.completed ? theme.mutedForeground : theme.foreground }, task.completed && styles.done]}
-            />
+            <Text style={[styles.title, { color: task.title ? (task.completed ? theme.mutedForeground : theme.foreground) : theme.mutedForeground }, task.completed && styles.done]}>
+              {task.title || "Untitled task"}
+            </Text>
             {meta.length > 0 && (
               <Caption style={{ fontSize: 12, color: due.tone === "late" && !task.completed ? theme.destructive : theme.mutedForeground }}>{meta.join(" · ")}</Caption>
             )}

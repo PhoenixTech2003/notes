@@ -118,6 +118,10 @@ function RootStack() {
           options={{ ...sheet, sheetAllowedDetents: [0.45, 1] }}
         />
         <Stack.Screen
+          name="task"
+          options={{ ...sheet, sheetAllowedDetents: [0.75, 1] }}
+        />
+        <Stack.Screen
           name="account"
           options={{ ...sheet, sheetAllowedDetents: [0.6, 1] }}
         />
