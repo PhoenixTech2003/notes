@@ -152,7 +152,8 @@ function TaskForm({ task, tasks, save }: { task: Task; tasks: Task[]; save: (cha
         <Caption style={{ fontSize: 13, lineHeight: 18 }}>Reminders and repeats are set on the web; moving the due date moves its reminders with it.</Caption>
       ) : null}
 
-      <Button label="Delete task" icon={Trash2} variant="outline" onPress={remove} />
+      {/* A sent task belongs to To-do now, so it can't be deleted here. */}
+      {!locked && <Button label="Delete task" icon={Trash2} variant="outline" onPress={remove} />}
     </SheetBody>
   );
 }

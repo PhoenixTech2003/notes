@@ -7,9 +7,9 @@ import { Textarea } from "@/components/ui/textarea";
 import type { Subtask, SubtaskChanges, Task, TaskChanges } from "@/lib/templates/brainstorming";
 import { DUE_INK, dueMark } from "@/lib/todo/due";
 import { describeRecurrence } from "@/lib/todo/recurrence";
-import { reminderChoices, resolveReminders } from "@/lib/todo/reminders";
+import { describeReminder, reminderChoices, resolveReminders } from "@/lib/todo/reminders";
 import { cn } from "@/lib/utils";
-import { DueBand, PRIORITY_INK, PriorityBand, ReminderBand, RepeatBand } from "./brainstorm-entry-fields";
+import { Band, DueBand, PRIORITY_INK, PriorityBand, ReminderBand, RepeatBand } from "./brainstorm-entry-fields";
 import { BrainstormMove, type MoveTarget } from "./brainstorm-move";
 import { BrainstormSubtasks } from "./brainstorm-subtasks";
 
@@ -47,7 +47,7 @@ export function BrainstormEntry({
   onSend?: () => void;
   sendDisabled?: boolean;
 }) {
-  if (task.transferred) return <TransferredEntry task={task} />;
+  if (task.transferred) return <TransferredEntry task={task} open={open} onOpenChange={onOpenChange} />;
   const due = dueMark(task.dueDate, task.dueTime);
   const done = task.subtasks.filter((subtask) => subtask.completed).length;
   const label = task.title || "Untitled task";
@@ -198,42 +198,90 @@ export function BrainstormEntry({
 }
 
 /**
- * A task that now lives in To-do: a carbon left on the sheet. It can't be
- * edited here, and it is struck through once To-do says it's done.
+ * A task that now lives in To-do: a carbon left on the sheet, struck through
+ * once To-do says it's done. It maximizes to show its fields but can't be
+ * edited or deleted here.
  */
-function TransferredEntry({ task }: { task: Task }) {
+function TransferredEntry({ task, open, onOpenChange }: { task: Task; open: boolean; onOpenChange: (open: boolean) => void }) {
   const done = task.subtasks.filter((subtask) => subtask.completed).length;
+  const label = task.title || "Untitled task";
+  const due = dueMark(task.dueDate, task.dueTime);
   return (
     <li
       style={{ "--ink": task.priority === "none" ? "var(--border)" : PRIORITY_INK[task.priority] } as CSSProperties}
-      className="relative flex items-start gap-3 overflow-hidden rounded-xl border border-dashed border-border py-3 pr-4 pl-4"
+      className="relative overflow-hidden rounded-xl border border-dashed border-border pl-4"
     >
       <span aria-hidden className="absolute inset-y-0 left-0 w-1 bg-(--ink) opacity-40" />
-      <div className="flex min-w-0 flex-1 flex-col gap-1">
+      <div className="flex items-start gap-3 py-3 pr-2">
+        <button type="button" className="flex min-w-0 flex-1 flex-col gap-1 rounded-sm text-left" onClick={() => onOpenChange(!open)}>
+          <span
+            className={cn(
+              "font-serif text-lg leading-snug text-muted-foreground",
+              task.completed && "line-through decoration-(--ink) decoration-2",
+            )}
+          >
+            {label}
+          </span>
+          {!open && task.subtasks.length > 0 && (
+            <span className="flex items-center gap-1 text-xs text-muted-foreground tabular-nums">
+              <ListChecksIcon className="size-3" />
+              {done}/{task.subtasks.length}
+            </span>
+          )}
+        </button>
         <span
           className={cn(
-            "font-serif text-lg leading-snug text-muted-foreground",
-            task.completed && "line-through decoration-(--ink) decoration-2",
+            "mt-1 flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-xs",
+            task.completed ? "border-transparent bg-foreground text-background" : "text-muted-foreground",
           )}
         >
-          {task.title || "Untitled task"}
+          {task.completed && <CheckIcon className="size-3" />}
+          {task.completed ? "Done in To-do" : "In To-do"}
         </span>
-        {task.subtasks.length > 0 && (
-          <span className="flex items-center gap-1 text-xs text-muted-foreground tabular-nums">
-            <ListChecksIcon className="size-3" />
-            {done}/{task.subtasks.length}
-          </span>
-        )}
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          className="text-muted-foreground"
+          aria-expanded={open}
+          aria-label={open ? `Minimize ${label}` : `Maximize ${label}`}
+          onClick={() => onOpenChange(!open)}
+        >
+          {open ? <Minimize2Icon /> : <Maximize2Icon />}
+        </Button>
       </div>
-      <span
-        className={cn(
-          "mt-1 flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-xs",
-          task.completed ? "border-transparent bg-foreground text-background" : "text-muted-foreground",
-        )}
-      >
-        {task.completed && <CheckIcon className="size-3" />}
-        {task.completed ? "Done in To-do" : "In To-do"}
-      </span>
+
+      {open && (
+        <div className="flex flex-col pr-4 pb-3 text-sm">
+          {task.description && <p className="pb-2.5 leading-relaxed whitespace-pre-wrap text-muted-foreground">{task.description}</p>}
+          <Band label="Due">
+            <span className="pt-1">{task.dueDate ? due.long : "No due date"}</span>
+          </Band>
+          <Band label="Remind">
+            <span className="pt-1">{task.reminders.length ? task.reminders.map(describeReminder).join(", ") : "No reminder"}</span>
+          </Band>
+          {task.recurrence && (
+            <Band label="Repeats">
+              <span className="pt-1">{describeRecurrence(task.recurrence)}</span>
+            </Band>
+          )}
+          <Band label="Priority">
+            <span className="pt-1 capitalize">{task.priority === "none" ? "None" : task.priority}</span>
+          </Band>
+          {task.subtasks.length > 0 && (
+            <Band label={`Subtasks ${done}/${task.subtasks.length}`}>
+              <ul className="flex flex-col gap-1.5 pt-1">
+                {task.subtasks.map((subtask) => (
+                  <li key={subtask.id} className={cn("flex items-start gap-2", subtask.completed && "text-muted-foreground line-through")}>
+                    <CheckIcon className={cn("mt-0.5 size-3.5 shrink-0", !subtask.completed && "invisible")} />
+                    {subtask.title || "Untitled subtask"}
+                  </li>
+                ))}
+              </ul>
+            </Band>
+          )}
+          <p className="border-t border-border/70 pt-3 text-xs text-muted-foreground">Sent to To-do. Edit it there; ticking it off still shows here.</p>
+        </div>
+      )}
     </li>
   );
 }

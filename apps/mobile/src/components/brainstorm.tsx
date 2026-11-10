@@ -87,11 +87,15 @@ export function Brainstorm({ note }: { note: Note }) {
           accessibilityRole="button"
           accessibilityHint="Opens the task to edit it"
           onPress={() => router.push({ pathname: "/task", params: { noteId: note.id, taskId: task.id } })}
-          onLongPress={() =>
-            showDialog(`Delete ${task.title || "this task"}?`, undefined, [
-              { text: "Cancel", style: "cancel" },
-              { text: "Delete", style: "destructive", onPress: () => save(removeTaskValues(tasks, task)) },
-            ])
+          // A sent task belongs to To-do now, so it can't be deleted here.
+          onLongPress={
+            task.transferred
+              ? undefined
+              : () =>
+                  showDialog(`Delete ${task.title || "this task"}?`, undefined, [
+                    { text: "Cancel", style: "cancel" },
+                    { text: "Delete", style: "destructive", onPress: () => save(removeTaskValues(tasks, task)) },
+                  ])
           }
           style={({ pressed }) => [styles.task, { borderTopColor: theme.hairline, backgroundColor: pressed ? theme.muted : "transparent" }]}
         >
