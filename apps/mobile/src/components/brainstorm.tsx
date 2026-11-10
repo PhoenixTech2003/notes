@@ -1,13 +1,13 @@
 import { useAction, useQuery } from "convex/react";
 import { router } from "expo-router";
 import { ArrowUp, Send } from "lucide-react-native";
-import { useState } from "react";
-import { Pressable, ScrollView, StyleSheet, TextInput, View } from "react-native";
+import { useRef, useState } from "react";
+import { Pressable, ScrollView, StyleSheet, TextInput, View, type ScrollViewInstance } from "react-native";
 import { KeyboardAvoidingView, useKeyboardState } from "react-native-keyboard-controller";
 import Animated, { FadeIn, FadeOut, LinearTransition } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { api } from "@convex/_generated/api";
-import { addTaskValues, entryValues, readLink, readTasks, removeTaskValues, type Task } from "@/lib/templates/brainstorming";
+import { addTaskValues, entryValues, newId, readLink, readTasks, removeTaskValues, type Task } from "@/lib/templates/brainstorming";
 import { dueMark } from "@/lib/todo/due";
 import { Button, Caption, Checkbox, Docket, DocketHeader, Text } from "./ui";
 import { fonts, useTheme } from "~/lib/theme";
@@ -28,6 +28,11 @@ export function Brainstorm({ note }: { note: Note }) {
   const keyboardOpen = useKeyboardState((state) => state.isVisible);
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
+  // Brings a task just added into view once it lays out at the end of "To do".
+  const scroll = useRef<ScrollViewInstance>(null);
+  const viewportHeight = useRef(0);
+  const openTop = useRef(0);
+  const added = useRef<string | null>(null);
   const tasks = readTasks(note.templateValues);
   const link = readLink(note.templateValues);
   const open = tasks.filter((task) => !task.completed);
@@ -38,7 +43,9 @@ export function Brainstorm({ note }: { note: Note }) {
 
   function add() {
     if (!draft.trim()) return;
-    save(addTaskValues(tasks, { title: draft.trim() }));
+    const id = newId("t");
+    added.current = id;
+    save(addTaskValues(tasks, { title: draft.trim() }, id));
     setDraft("");
   }
 
@@ -63,7 +70,19 @@ export function Brainstorm({ note }: { note: Note }) {
       task.transferred ? "In To-do" : null,
     ].filter(Boolean);
     return (
-      <Animated.View key={task.id} entering={FadeIn.duration(180)} exiting={FadeOut.duration(120)} layout={LinearTransition.duration(220)}>
+      <Animated.View
+        key={task.id}
+        onLayout={(event) => {
+          if (added.current !== task.id) return;
+          added.current = null;
+          const { y, height } = event.nativeEvent.layout;
+          // The content's 20 bottom padding keeps the row clear of the composer.
+          scroll.current?.scrollTo({ y: Math.max(0, openTop.current + y + height + 20 - viewportHeight.current) });
+        }}
+        entering={FadeIn.duration(180)}
+        exiting={FadeOut.duration(120)}
+        layout={LinearTransition.duration(220)}
+      >
         <Pressable
           accessibilityRole="button"
           accessibilityHint="Opens the task to edit it"
@@ -99,7 +118,13 @@ export function Brainstorm({ note }: { note: Note }) {
 
   return (
     <KeyboardAvoidingView style={{ flex: 1, backgroundColor: theme.background }} behavior="padding">
-      <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={{ padding: 20, gap: 20 }}>
+      <ScrollView
+        ref={scroll}
+        onLayout={(event) => (viewportHeight.current = event.nativeEvent.layout.height)}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+        contentContainerStyle={{ padding: 20, gap: 20 }}
+      >
         <TextInput
           key={note.title}
           defaultValue={note.title}
@@ -123,16 +148,18 @@ export function Brainstorm({ note }: { note: Note }) {
             onPress={() => void sendAll()}
           />
         ) : null}
-        <Docket>
-          <DocketHeader label="To do" count={open.length} />
-          {open.length ? (
-            open.map(row)
-          ) : (
-            <Text style={{ paddingHorizontal: 20, paddingBottom: 24, paddingTop: 4, fontSize: 14, color: theme.mutedForeground }}>
-              {tasks.length ? "Everything’s ticked off." : "Write an idea below to add your first task."}
-            </Text>
-          )}
-        </Docket>
+        <View onLayout={(event) => (openTop.current = event.nativeEvent.layout.y)}>
+          <Docket>
+            <DocketHeader label="To do" count={open.length} />
+            {open.length ? (
+              open.map(row)
+            ) : (
+              <Text style={{ paddingHorizontal: 20, paddingBottom: 24, paddingTop: 4, fontSize: 14, color: theme.mutedForeground }}>
+                {tasks.length ? "Everything’s ticked off." : "Write an idea below to add your first task."}
+              </Text>
+            )}
+          </Docket>
+        </View>
         {done.length > 0 && (
           <Docket>
             <DocketHeader label="Done" count={done.length} />
