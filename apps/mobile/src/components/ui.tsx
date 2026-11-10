@@ -2,9 +2,9 @@ import * as Haptics from "expo-haptics";
 import { Search, X, type LucideIcon } from "lucide-react-native";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
+  Dimensions,
   Platform,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text as NativeText,
   TextInput as NativeTextInput,
@@ -14,9 +14,11 @@ import {
   type TextInputInstance,
   type TextInputProps,
   type TextProps,
+  type ViewInstance,
   type ViewStyle,
 } from "react-native";
-import { KeyboardAvoidingView } from "react-native-keyboard-controller";
+import { useNavigation } from "expo-router";
+import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
 import Animated, { FadeIn, LinearTransition } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { fonts, useTheme } from "~/lib/theme";
@@ -130,12 +132,15 @@ export function SearchBar({ value, onChange, placeholder = "Search", autoFocus }
 export function Field({ label, autoFocus, style, ...props }: TextInputProps & { label?: string }) {
   const theme = useTheme();
   const input = useRef<TextInputInstance>(null);
-  // Focus once the sheet has slid in, so the keyboard doesn't fight the animation.
+  const navigation = useNavigation();
+  // Focusing while a sheet is still sliding in measures the field mid-slide,
+  // so the keyboard-aware scroller jumps. Wait for it to settle.
   useEffect(() => {
     if (!autoFocus) return;
-    const timer = setTimeout(() => input.current?.focus(), 350);
-    return () => clearTimeout(timer);
-  }, [autoFocus]);
+    return navigation.addListener("transitionEnd" as never, (event: { data?: { closing?: boolean } }) => {
+      if (!event.data?.closing) input.current?.focus();
+    });
+  }, [autoFocus, navigation]);
   return (
     <View style={{ gap: 10 }}>
       {label ? <Caption style={{ textTransform: "uppercase", letterSpacing: 2 }}>{label}</Caption> : null}
@@ -265,19 +270,76 @@ export function EmptyState({ icon: Icon, title, body, action }: { icon: LucideIc
 }
 
 /** The body of a form sheet: scrolls, and keeps a focused field above the keyboard. */
+/**
+ * A form sheet's scrolling body, as in the To-do app: focused fields scroll
+ * above the keyboard, the sheet drags and scrolls together on Android, its last
+ * lines clear the navigation bar at shorter detents, and it has a close button.
+ */
 export function SheetBody({ children }: { children: ReactNode }) {
   const insets = useSafeAreaInsets();
   const theme = useTheme();
+  const navigation = useNavigation();
+  const android = Platform.OS === "android";
+  const [viewportHeight, setViewportHeight] = useState(0);
+  // On Android the sheet is laid out at its tallest detent and slid down for a
+  // shorter one, leaving its bottom off screen. Keep the scroller to the part
+  // that shows, so its last lines can scroll clear of the navigation bar.
+  const sheet = useRef<ViewInstance>(null);
+  const [offScreen, setOffScreen] = useState(0);
+  const measure = () =>
+    sheet.current?.measureInWindow((_x, y, _width, height) => setOffScreen(Math.max(0, Math.round(y + height - Dimensions.get("screen").height))));
+  useEffect(() => {
+    if (!android) return;
+    // Measured once the sheet has settled; mid-animation it is still sliding in.
+    const settled = navigation.addListener("transitionEnd" as never, measure);
+    const moved = navigation.addListener("sheetDetentChange" as never, (event: { data?: { stable?: boolean } }) => {
+      if (event.data?.stable) measure();
+    });
+    return () => {
+      settled();
+      moved();
+    };
+  });
   return (
-    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: theme.card }} behavior="padding">
-      <ScrollView
+    <View ref={sheet} style={{ flex: 1, backgroundColor: theme.card }}>
+      {/* Keep the scroller first: iOS discovers it through the first-child chain.
+          The sheet itself does not resize when the keyboard opens. */}
+      <KeyboardAwareScrollView
+        bottomOffset={24}
+        style={{ flex: 1, marginTop: android ? 28 : 0, marginBottom: offScreen }}
+        nestedScrollEnabled
+        onLayout={android ? (event) => setViewportHeight(event.nativeEvent.layout.height) : undefined}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
-        contentContainerStyle={{ padding: 24, paddingTop: Platform.OS === "android" ? 28 : 32, paddingBottom: insets.bottom + 32, gap: 24 }}
+        contentContainerStyle={{
+          // Android only coordinates nested gestures when content can scroll.
+          minHeight: android ? viewportHeight + 1 : undefined,
+          padding: 24,
+          // Room for the close button above the first line.
+          paddingTop: android ? 36 : 60,
+          paddingBottom: insets.bottom + 32,
+          gap: 24,
+        }}
       >
         {children}
-      </ScrollView>
-    </KeyboardAvoidingView>
+      </KeyboardAwareScrollView>
+      {/* A visible rim separates the raised sheet from the dimmed page. */}
+      <View pointerEvents="none" accessible={false} style={[StyleSheet.absoluteFill, styles.sheetRim, { borderColor: theme.mutedForeground }]} />
+      {android && (
+        <View pointerEvents="none" accessible={false} style={styles.sheetGrabber}>
+          <View style={{ width: 40, height: 6, borderRadius: 3, backgroundColor: theme.mutedForeground }} />
+        </View>
+      )}
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Close"
+        hitSlop={8}
+        onPress={() => navigation.goBack()}
+        style={({ pressed }) => [styles.sheetClose, { top: android ? 20 : 16, backgroundColor: theme.muted, opacity: pressed ? 0.7 : 1 }]}
+      >
+        <X size={18} color={theme.foreground} />
+      </Pressable>
+    </View>
   );
 }
 
@@ -304,6 +366,9 @@ const styles = StyleSheet.create({
   searchClear: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
   field: { borderRadius: 16, borderWidth: 1, paddingHorizontal: 18, fontSize: 16, lineHeight: 22, includeFontPadding: false, fontFamily: fonts.sans },
   chip: { minHeight: 44, alignItems: "center", justifyContent: "center", borderRadius: 12, borderWidth: 1, paddingHorizontal: 16, paddingVertical: 8 },
+  sheetRim: { borderTopLeftRadius: 24, borderTopRightRadius: 24, borderTopWidth: 1, borderLeftWidth: 1, borderRightWidth: 1 },
+  sheetGrabber: { position: "absolute", left: 0, right: 0, top: 0, height: 28, alignItems: "center", justifyContent: "center" },
+  sheetClose: { position: "absolute", right: 16, width: 36, height: 36, borderRadius: 18, alignItems: "center", justifyContent: "center" },
   docket: { overflow: "hidden", borderRadius: 24, borderWidth: 1 },
   docketHeader: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 20, paddingTop: 20, paddingBottom: 12 },
   dot: { width: 6, height: 6, borderRadius: 3 },
