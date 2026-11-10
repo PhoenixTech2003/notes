@@ -17,6 +17,7 @@ import {
 } from "@/lib/templates/brainstorming";
 import { DueFields } from "~/components/date-picker";
 import { Button, Caption, Checkbox, Field, Segmented, SheetBody, SheetTitle } from "~/components/ui";
+import { useDueAgenda, type Agenda } from "~/lib/due-agenda";
 import { fonts, useTheme } from "~/lib/theme";
 import { showDialog, showError } from "~/lib/ui-state";
 import { useWorkspace } from "~/lib/workspace";
@@ -32,6 +33,7 @@ export default function TaskSheet() {
   const task = tasks.find((candidate) => candidate.id === taskId);
 
   // Leave once the task is gone, e.g. deleted on another device.
+  const agenda = useDueAgenda(noteId, taskId);
   const gone = !task;
   useEffect(() => {
     if (gone && router.canGoBack()) router.back();
@@ -39,10 +41,10 @@ export default function TaskSheet() {
   if (!task) return null;
 
   const save = (changes: Record<string, string>) => void actions.updateNoteTemplateValues(noteId, changes).catch(showError);
-  return <TaskForm task={task} tasks={tasks} save={save} />;
+  return <TaskForm task={task} tasks={tasks} agenda={agenda} save={save} />;
 }
 
-function TaskForm({ task, tasks, save }: { task: Task; tasks: Task[]; save: (changes: Record<string, string>) => void }) {
+function TaskForm({ task, tasks, agenda, save }: { task: Task; tasks: Task[]; agenda: Agenda; save: (changes: Record<string, string>) => void }) {
   const theme = useTheme();
   const locked = task.transferred;
   const update = (changes: TaskChanges) => save(entryValues(task.id, followDue(task, changes)));
@@ -94,7 +96,7 @@ function TaskForm({ task, tasks, save }: { task: Task; tasks: Task[]; save: (cha
 
       <View style={{ gap: 10, opacity: locked ? 0.5 : 1 }}>
         <Label text="Due" />
-        <DueFields disabled={locked} value={{ date: task.dueDate, time: task.dueTime }} onChange={(due) => update({ dueDate: due.date, dueTime: due.date ? due.time : "" })} />
+        <DueFields disabled={locked} agenda={agenda} value={{ date: task.dueDate, time: task.dueTime }} onChange={(due) => update({ dueDate: due.date, dueTime: due.date ? due.time : "" })} />
       </View>
 
       <View style={{ gap: 10, opacity: locked ? 0.5 : 1 }} pointerEvents={locked ? "none" : "auto"}>
