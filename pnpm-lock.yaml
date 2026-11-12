@@ -140,6 +140,9 @@ importers:
       emojibase-data:
         specifier: 17.0.0
         version: 17.0.0(emojibase@17.0.0)
+      happy-dom:
+        specifier: ^20.14.5
+        version: 20.14.5
       harper.js:
         specifier: ^2.10.0
         version: 2.10.0
@@ -219,9 +222,6 @@ importers:
       fake-indexeddb:
         specifier: ^6.2.5
         version: 6.2.5
-      happy-dom:
-        specifier: ^20.14.5
-        version: 20.14.5
       prettier:
         specifier: ^3.9.6
         version: 3.9.6

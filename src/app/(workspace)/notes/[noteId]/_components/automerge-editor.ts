@@ -62,9 +62,12 @@ export function editorAdapter(schema: Schema) {
   return adapter;
 }
 
-/** Identical seed history on every device; subsequent edits use random actors. */
-export function initialDocument(adapter: SchemaAdapter, html: string) {
-  const element = document.createElement("div");
+/**
+ * Identical seed history on every device; subsequent edits use random actors.
+ * The server passes its own `dom` to edit notes for AI agents.
+ */
+export function initialDocument(adapter: SchemaAdapter, html: string, dom: Document = document) {
+  const element = dom.createElement("div");
   element.innerHTML = html;
   const pm = DOMParser.fromSchema(adapter.schema).parse(element);
   const doc = A.change(A.init<NoteDocument>({ actor: "00000000000000000000000000000000" }), { time: 0 }, draft => {
@@ -99,17 +102,22 @@ export function automergeExtension(handle: DocHandle<NoteDocument>) {
   });
 }
 
-export function renderDocument(adapter: SchemaAdapter, doc: A.Doc<NoteDocument>) {
+export function renderDocument(adapter: SchemaAdapter, doc: A.Doc<NoteDocument>, dom: Document = document) {
   const node = pmDocFromSpans(adapter, A.spans(doc, ["body"]));
-  const element = document.createElement("div");
-  element.append(DOMSerializer.fromSchema(adapter.schema).serializeFragment(node.content));
+  const element = dom.createElement("div");
+  element.append(DOMSerializer.fromSchema(adapter.schema).serializeFragment(node.content, { document: dom }));
   return element.innerHTML;
 }
 
 /** Upgrade a saved pre-Automerge draft as edits, never as a replacement history. */
 export function importDraft(handle: DocHandle<NoteDocument>, adapter: SchemaAdapter, html: string) {
-  const element = document.createElement("div");
+  handle.change(draft => replaceBody(draft, adapter, html));
+}
+
+/** Rewrites the body to `html` as edits, so concurrent edits elsewhere merge. */
+export function replaceBody(draft: NoteDocument, adapter: SchemaAdapter, html: string, dom: Document = document) {
+  const element = dom.createElement("div");
   element.innerHTML = html;
   const node = DOMParser.fromSchema(adapter.schema).parse(element);
-  handle.change(draft => A.updateSpans(draft, ["body"], pmNodeToSpans(adapter, node)));
+  A.updateSpans(draft, ["body"], pmNodeToSpans(adapter, node));
 }

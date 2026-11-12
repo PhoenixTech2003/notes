@@ -12,6 +12,8 @@ import type * as auth from "../auth.js";
 import type * as connect_money_actions from "../connect_money/actions.js";
 import type * as connect_todo_actions from "../connect_todo/actions.js";
 import type * as global_actions from "../global/actions.js";
+import type * as global_agent_body from "../global/agent_body.js";
+import type * as global_agent_edits from "../global/agent_edits.js";
 import type * as global_agent_tools from "../global/agent_tools.js";
 import type * as global_money_link from "../global/money_link.js";
 import type * as global_mutations from "../global/mutations.js";
@@ -42,6 +44,8 @@ declare const fullApi: ApiFromModules<{
   "connect_money/actions": typeof connect_money_actions;
   "connect_todo/actions": typeof connect_todo_actions;
   "global/actions": typeof global_actions;
+  "global/agent_body": typeof global_agent_body;
+  "global/agent_edits": typeof global_agent_edits;
   "global/agent_tools": typeof global_agent_tools;
   "global/money_link": typeof global_money_link;
   "global/mutations": typeof global_mutations;

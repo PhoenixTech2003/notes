@@ -1,0 +1,5 @@
+{
+  "node": {
+    "externalPackages": ["@automerge/automerge", "happy-dom"]
+  }
+}

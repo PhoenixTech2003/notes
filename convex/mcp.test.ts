@@ -1,8 +1,14 @@
+// @vitest-environment node
 /// <reference types="vite/client" />
 import { convexTest } from "convex-test";
 import mcpTest from "@convex-dev/mcp/test";
 import { afterEach, describe, expect, test, vi } from "vitest";
+import * as A from "@automerge/automerge";
+import { getSchema } from "@tiptap/core";
+import { Window } from "happy-dom";
 import { internal } from "./_generated/api";
+import { editorExtensions } from "../src/app/(workspace)/notes/[noteId]/_components/editor-extensions";
+import { editorAdapter, initialDocument, renderDocument, replaceBody, type NoteDocument } from "../src/app/(workspace)/notes/[noteId]/_components/automerge-editor";
 import { mcp } from "./mcp";
 import schema from "./schema";
 const modules = import.meta.glob("./**/*.ts");
@@ -61,7 +67,10 @@ describe("the MCP server", () => {
     const { key, rpc } = await setup();
     const { body } = await rpc(await key("alice"), "tools/list");
     expect(body.result.tools.map((tool: { name: string }) => tool.name).sort()).toEqual([
-      "brainstorm_tasks_due", "list_folders", "list_notes", "read_note", "search_notes", "todo_calendar", "transfer_brainstorm_task",
+      "add_brainstorm_task", "brainstorm_tasks_due", "complete_todo", "create_folder", "create_note", "delete_brainstorm_task",
+      "delete_folder", "delete_note", "fill_form", "list_folders", "list_notes", "list_templates", "read_note", "reschedule_todo",
+      "search_notes", "set_brainstorm_todo_list", "todo_calendar", "todo_lists", "transfer_brainstorm_task", "update_brainstorm_task",
+      "update_folder", "update_note", "write_note_body",
     ]);
   });
 
@@ -120,5 +129,171 @@ describe("the MCP server", () => {
 
     // Once in To-do it is no longer open here.
     expect((await call(await key("alice"), "transfer_brainstorm_task", args)).result?.isError).toBe(true);
+  });
+
+  test("needs the write scope to change anything", async () => {
+    const { key, call, noteId } = await setup();
+    const readOnly = await call(await key("alice", ["notes:read"]), "update_note", { noteId, title: "Clay" });
+    expect(readOnly.status).toBe(403);
+  });
+
+  test("creates, renames, moves and deletes folders and notes", async () => {
+    const { t, key, call, noteId } = await setup();
+    const alice = await key("alice");
+    const created = await call(alice, "create_folder", { name: " Beds " });
+    const bedsId = created.result?.structuredContent?.id as string;
+    const inner = await call(alice, "create_folder", { name: "Raised", parentId: bedsId });
+    expect(inner.result?.isError).toBeFalsy();
+    expect((await call(alice, "list_folders")).result?.structuredContent?.folders).toMatchObject([
+      { path: "Beds" }, { path: "Beds / Raised" }, { path: "Garden" },
+    ]);
+    // A folder can't go inside itself.
+    expect((await call(alice, "update_folder", { folderId: bedsId, parentId: inner.result?.structuredContent?.id })).result?.isError).toBe(true);
+
+    await call(alice, "update_note", { noteId, title: "Clay", folderId: bedsId });
+    const moved = await call(alice, "read_note", { noteId });
+    expect(moved.result?.structuredContent?.note).toMatchObject({ title: "Clay", folder: "Beds" });
+
+    const brainstorm = await call(alice, "create_note", { folderId: bedsId, templateKey: "brainstorming", title: "Ideas" });
+    expect((await call(alice, "read_note", { noteId: brainstorm.result?.structuredContent?.id })).result?.structuredContent?.note)
+      .toMatchObject({ kind: "brainstorming", title: "Ideas", tasks: [] });
+    expect((await call(alice, "create_note", { folderId: bedsId, templateKey: "nope" })).result?.isError).toBe(true);
+
+    await call(alice, "delete_folder", { folderId: bedsId });
+    expect((await call(alice, "read_note", { noteId })).result?.isError).toBe(true);
+    expect((await call(alice, "list_folders")).result?.structuredContent?.folders).toMatchObject([{ path: "Garden" }]);
+    const folders = await t.run(ctx => ctx.db.query("folders").collect());
+    // Bob can't touch Alice's folders.
+    expect((await call(await key("bob"), "update_folder", { folderId: folders[0]._id, name: "Mine" })).result?.isError).toBe(true);
+  });
+
+  test("adds, changes and deletes brainstorming tasks", async () => {
+    const { t, key, call, brainstormId } = await setup();
+    const alice = await key("alice");
+    const added = await call(alice, "add_brainstorm_task", { noteId: brainstormId, title: "Water", dueDate: "2099-03-05", priority: "low" });
+    const entryId = added.result?.structuredContent?.entryId as string;
+    await call(alice, "add_brainstorm_task", { noteId: brainstormId, parentEntryId: entryId, title: "Fill can" });
+    await call(alice, "update_brainstorm_task", { noteId: brainstormId, entryId: "t1", title: "Buy more seeds", completed: true, dueDate: "" });
+    await call(alice, "delete_brainstorm_task", { noteId: brainstormId, entryId: "s1" });
+    // Tasks already in To-do change there.
+    expect((await call(alice, "update_brainstorm_task", { noteId: brainstormId, entryId: "t2", title: "x" })).result?.isError).toBe(true);
+    expect((await call(alice, "update_brainstorm_task", { noteId: brainstormId, entryId: entryId, dueDate: "5 March" })).result?.isError).toBe(true);
+
+    const { result } = await call(alice, "read_note", { noteId: brainstormId });
+    expect(result?.structuredContent?.note).toMatchObject({ tasks: [
+      { entryId: "t1", title: "Buy more seeds", completed: true, dueDate: "", subtasks: [] },
+      { entryId: "t2" },
+      { entryId, title: "Water", dueDate: "2099-03-05", priority: "low", subtasks: [{ title: "Fill can" }] },
+    ] });
+    const values = (await t.run(ctx => ctx.db.get("notes", brainstormId)))?.templateValues ?? {};
+    expect(Object.keys(values).some(key => key.startsWith("s1"))).toBe(false);
+    // Replicas pull the change and To-do's calendar is told.
+    expect(await t.run(ctx => ctx.db.query("todoCalendars").collect())).toBeDefined();
+
+    await call(alice, "delete_brainstorm_task", { noteId: brainstormId, entryId });
+    const after = await call(alice, "read_note", { noteId: brainstormId });
+    expect((after.result?.structuredContent?.note as { tasks: unknown[] }).tasks).toHaveLength(2);
+  });
+
+  test("fills in a form's fields, checking their answers", async () => {
+    const { key, call } = await setup();
+    const alice = await key("alice");
+    const { result: listed } = await call(alice, "list_templates");
+    const form = (listed?.structuredContent?.templates as { key: string; kind: string }[]).find(template => template.kind === "form")!;
+    const folderId = ((await call(alice, "list_folders")).result?.structuredContent?.folders as { id: string }[])[0].id;
+    const noteId = (await call(alice, "create_note", { folderId, templateKey: form.key, title: "Form" })).result?.structuredContent?.id;
+    const read = await call(alice, "read_note", { noteId });
+    const fields = (read.result?.structuredContent?.note as { fields: { id: string; kind: string; options?: string[] }[] }).fields;
+    const text = fields.find(field => field.kind === "text")!;
+    const check = fields.find(field => field.kind === "check");
+    expect((await call(alice, "fill_form", { noteId, answers: { [text.id]: "Alice" } })).result?.isError).toBeFalsy();
+    expect((await call(alice, "fill_form", { noteId, answers: { nope: "x" } })).result?.isError).toBe(true);
+    if (check) expect((await call(alice, "fill_form", { noteId, answers: { [check.id]: "maybe" } })).result?.isError).toBe(true);
+    const filled = await call(alice, "read_note", { noteId });
+    expect((filled.result?.structuredContent?.note as { answers: Record<string, string> }).answers).toEqual({ [text.id]: "Alice" });
+    expect((await call(alice, "search_notes", { query: "Alice" })).result?.structuredContent?.results).toMatchObject([{ id: noteId }]);
+  });
+
+  test("writes a rich-text body as edits every device can merge", async () => {
+    const { t, key, call } = await setup();
+    const alice = await key("alice");
+    const folderId = ((await call(alice, "list_folders")).result?.structuredContent?.folders as { id: string }[])[0].id;
+    const created = await call(alice, "create_note", { folderId, title: "Plan", html: "<h2>Beds</h2><p>Dig <strong>deep</strong></p>" });
+    expect(created.result?.isError).toBeFalsy();
+    const noteId = created.result?.structuredContent?.id as string;
+    expect((await call(alice, "read_note", { noteId })).result?.structuredContent?.note)
+      .toMatchObject({ html: "<h2>Beds</h2><p>Dig <strong>deep</strong></p>" });
+
+    // A device opens the note from the same seed and history, and adds a line.
+    const dom = new Window().document as unknown as Document;
+    const adapter = editorAdapter(getSchema(editorExtensions));
+    const stored = async () => (await t.run(ctx => ctx.db.query("noteChanges").collect()))
+      .sort((a, b) => a.sequence - b.sequence).map(row => new Uint8Array(row.data));
+    let device = A.applyChanges(A.load<NoteDocument>(initialDocument(adapter, "", dom)), await stored())[0];
+    expect(A.getMissingDeps(device, [])).toEqual([]);
+    device = A.change(device, draft => replaceBody(draft, adapter, "<h2>Beds</h2><p>Dig <strong>deep</strong></p><p>From the phone</p>", dom));
+    await t.run(async ctx => {
+      const note = (await ctx.db.get("notes", noteId as never))!;
+      await ctx.db.insert("noteChanges", { noteId: note._id, hash: "phone", sequence: 2, data: new Uint8Array(A.getLastLocalChange(device)!).buffer });
+      await ctx.db.patch("notes", note._id, { contentVersion: 2 });
+    });
+
+    // The agent rewrites the heading; the device merges that edit into its own copy.
+    const html = "<h2>Raised beds</h2><p>Dig <strong>deep</strong></p><p>From the phone</p>";
+    await call(alice, "write_note_body", { noteId, html });
+    const merged = A.applyChanges(device, await stored())[0];
+    expect(A.getMissingDeps(merged, [])).toEqual([]);
+    expect(renderDocument(adapter, merged, dom)).toBe(html);
+    expect((await call(alice, "read_note", { noteId })).result?.structuredContent?.note).toMatchObject({ html });
+
+    // Forms and brainstorming notes have no body to write.
+    const { brainstormId } = await t.run(async ctx => ({ brainstormId: (await ctx.db.query("notes").collect()).find(n => n.templateKey)!._id }));
+    expect((await call(alice, "write_note_body", { noteId: brainstormId, html: "<p>x</p>" })).result?.isError).toBe(true);
+  });
+
+  test("edits an existing note on top of the seed its devices share, and refuses a history it can't continue", async () => {
+    const { t, key, call, noteId } = await setup();
+    const dom = new Window().document as unknown as Document;
+    const adapter = editorAdapter(getSchema(editorExtensions));
+    const store = (seed: string, html: string) => t.run(async ctx => {
+      const device = A.change(A.load<NoteDocument>(initialDocument(adapter, seed, dom)), draft => replaceBody(draft, adapter, html, dom));
+      await ctx.db.insert("noteChanges", { noteId, hash: seed, sequence: 1, data: new Uint8Array(A.getLastLocalChange(device)!).buffer });
+      await ctx.db.patch("notes", noteId, { contentVersion: 1 });
+    });
+    const alice = await key("alice");
+    await store("<p>Loam</p>", "<p>Loam and sand</p>");
+    await call(alice, "write_note_body", { noteId, html: "<p>Loam and sand</p><ul><li><p>Add compost</p></li></ul>" });
+    expect((await call(alice, "read_note", { noteId })).result?.structuredContent?.note)
+      .toMatchObject({ html: "<p>Loam and sand</p><ul><li><p>Add compost</p></li></ul>" });
+
+    const other = await t.run(async ctx => ctx.db.insert("notes", { ownerId: "alice", folderId: (await ctx.db.query("folders").first())!._id, title: "Odd", excerpt: "", updatedAt: 0, revision: 0 }));
+    await t.run(ctx => ctx.db.insert("noteContents", { ownerId: "alice", noteId: other, content: "<p>One</p>", searchText: "" }));
+    await t.run(async ctx => {
+      const elsewhere = A.change(A.load<NoteDocument>(initialDocument(adapter, "<p>Two</p>", dom)), draft => replaceBody(draft, adapter, "<p>Three</p>", dom));
+      await ctx.db.insert("noteChanges", { noteId: other, hash: "x", sequence: 1, data: new Uint8Array(A.getLastLocalChange(elsewhere)!).buffer });
+      await ctx.db.patch("notes", other, { contentVersion: 1 });
+    });
+    const refused = await call(alice, "write_note_body", { noteId: other, html: "<p>Four</p>" });
+    expect(refused.result?.isError).toBe(true);
+    expect(refused.result?.content[0].text).toMatch(/Open the note in the app/);
+  });
+
+  test("ticks off and reschedules To-do todos", async () => {
+    const { t, key, call } = await setup();
+    process.env.TODO_API_URL = "https://todo.example";
+    await t.run((ctx) => ctx.db.insert("todoLinks", { ownerId: "alice", todoToken: "token", notesTokenHash: "hash", connectedAt: 0 }));
+    const sent: { path: string; body: unknown }[] = [];
+    vi.stubGlobal("fetch", async (url: URL, init: RequestInit) => {
+      sent.push({ path: url.pathname, body: JSON.parse(String(init.body)) });
+      return Response.json({});
+    });
+    const alice = await key("alice");
+    expect((await call(await key("alice", ["notes:read", "notes:write"]), "complete_todo", { id: "x", completed: true })).status).toBe(403);
+    await call(alice, "complete_todo", { id: "todo-1", completed: true });
+    await call(alice, "reschedule_todo", { todoId: "todo-1", dueDate: "2099-01-02", dueTime: "09:30" });
+    expect(sent).toEqual([
+      { path: "/notes/complete", body: { id: "todo-1", completed: true } },
+      { path: "/notes/reschedule", body: { todoId: "todo-1", dueDate: "2099-01-02", dueTime: "09:30" } },
+    ]);
   });
 });

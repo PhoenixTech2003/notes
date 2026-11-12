@@ -1,9 +1,11 @@
-import { v } from "convex/values";
+import { ConvexError, v, type Infer } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import { internalQuery, type QueryCtx } from "../_generated/server";
 import { ownedNote, trail } from "../model";
 import { calendarTodoValidator, PRIORITIES } from "../validators";
 import { BRAINSTORMING, brainstormNotes, brainstormTasks, readLink } from "./todo_link";
+import { pdfTemplates, templates } from "../../src/lib/templates";
+import { uploadedTemplateId, uploadedTemplateKey } from "../../src/lib/templates/uploaded";
 
 /**
  * What the MCP tools in `convex/mcp.ts` read, as the owner the agent's
@@ -24,6 +26,26 @@ const subtaskValidator = v.object({ entryId: v.string(), title: v.string(), comp
 const taskValidator = subtaskValidator.extend({
   description: v.string(), dueDate: v.string(), dueTime: v.string(), priority: priorityValidator, subtasks: v.array(subtaskValidator),
 });
+
+/** A form's fields as an agent fills them in: `options` are a choice's values, and a ticked check is "Yes". */
+export const formFieldValidator = v.object({
+  id: v.string(), label: v.string(),
+  kind: v.union(v.literal("text"), v.literal("signature"), v.literal("check"), v.literal("choice")),
+  options: v.optional(v.array(v.string())),
+});
+export type FormField = Infer<typeof formFieldValidator>;
+/** The fields of the form `templateKey` makes, or null when it is not one of the owner's forms. */
+export async function formFields(ctx: QueryCtx, ownerId: string, templateKey: string | undefined): Promise<FormField[] | null> {
+  const uploadId = uploadedTemplateId(templateKey);
+  const id = uploadId ? ctx.db.normalizeId("uploadedTemplates", uploadId) : null;
+  const uploaded = id ? await ctx.db.get("uploadedTemplates", id) : null;
+  const fields = uploaded?.ownerId === ownerId ? uploaded.fields
+    : pdfTemplates.find(template => template.key === templateKey)?.fields;
+  return fields?.map(field => ({
+    id: field.id, label: field.label, kind: field.kind,
+    ...(field.kind === "choice" ? { options: field.options.map(option => option.value) } : {}),
+  })) ?? null;
+}
 
 /** The folder's path, like "Notes / Work", or null when it is gone or being deleted. */
 async function folderPath(ctx: QueryCtx, ownerId: string, folderId: Id<"folders">) {
@@ -86,14 +108,16 @@ export const listNotes = internalQuery({
   },
 });
 
+export const noteValidator = noteSummaryValidator.omit("excerpt").extend({
+  html: v.optional(v.string()),
+  answers: v.optional(v.record(v.string(), v.string())),
+  fields: v.optional(v.array(formFieldValidator)),
+  todoList: v.optional(v.string()),
+  tasks: v.optional(v.array(taskValidator)),
+});
 export const readNote = internalQuery({
   args: { ownerId: v.string(), noteId: v.string() },
-  returns: v.union(v.null(), noteSummaryValidator.omit("excerpt").extend({
-    html: v.optional(v.string()),
-    answers: v.optional(v.record(v.string(), v.string())),
-    todoList: v.optional(v.string()),
-    tasks: v.optional(v.array(taskValidator)),
-  })),
+  returns: v.union(v.null(), noteValidator),
   handler: async (ctx, { ownerId, noteId }) => {
     const id = ctx.db.normalizeId("notes", noteId);
     const note = id ? await ownedNote(ctx, ownerId, id).catch(() => null) : null;
@@ -105,9 +129,14 @@ export const readNote = internalQuery({
       const link = readLink(values);
       return { ...head, ...(link ? { todoList: `${link.workspaceTitle} / ${link.listTitle}` } : {}), tasks: brainstormTasks(values) };
     }
-    if (head.kind === "form")
+    if (head.kind === "form") {
+      const fields = await formFields(ctx, ownerId, note.templateKey);
       // Typed answers only, as search has them: no layout settings or signature images.
-      return { ...head, answers: Object.fromEntries(Object.entries(values).filter(([key, value]) => !key.includes(":") && !value.startsWith("data:"))) };
+      return {
+        ...head, ...(fields ? { fields } : {}),
+        answers: Object.fromEntries(Object.entries(values).filter(([key, value]) => !key.includes(":") && !value.startsWith("data:"))),
+      };
+    }
     const body = await ctx.db.query("noteContents").withIndex("by_noteId", q => q.eq("noteId", note._id)).unique();
     return { ...head, html: body?.content ?? "" };
   },
@@ -173,5 +202,50 @@ export const todoCalendarFor = internalQuery({
       ...(calendar ? { syncedAt: iso(calendar.syncedAt) } : {}),
       todos: (calendar?.todos ?? []).filter(todo => todo.dueDate >= from && todo.dueDate <= to),
     };
+  },
+});
+
+export const templateValidator = v.object({
+  key: v.string(), name: v.string(), kind: v.union(v.literal("brainstorming"), v.literal("form")), description: v.string(),
+});
+/** What a note can be made from besides a blank rich-text note: brainstorming, and the built-in and uploaded forms. */
+export const listTemplates = internalQuery({
+  args: { ownerId: v.string() },
+  returns: v.array(templateValidator),
+  handler: async (ctx, { ownerId }) => {
+    const uploaded = await ctx.db.query("uploadedTemplates").withIndex("by_ownerId", q => q.eq("ownerId", ownerId)).order("desc").take(100);
+    return [
+      ...templates.map(template => ({
+        key: template.key, name: template.name, description: template.description,
+        kind: template.kind === "tasks" ? "brainstorming" as const : "form" as const,
+      })),
+      ...uploaded.map(row => ({
+        key: uploadedTemplateKey(row._id), name: row.name, kind: "form" as const,
+        description: row.description || `Uploaded PDF form with ${row.fields.length} fields`,
+      })),
+    ];
+  },
+});
+
+/** A page of a rich-text note's editor history, for editing its body on the server. */
+export const bodyHistory = internalQuery({
+  args: { ownerId: v.string(), noteId: v.string(), after: v.number() },
+  returns: v.object({ id: v.id("notes"), version: v.number(), seed: v.string(), changes: v.array(v.bytes()) }),
+  handler: async (ctx, { ownerId, noteId, after }) => {
+    const id = ctx.db.normalizeId("notes", noteId);
+    const note = id && await ownedNote(ctx, ownerId, id);
+    if (!note) throw new ConvexError("Note not found");
+    if (note.templateKey) throw new ConvexError("Only rich-text notes have a body. Change forms with fill_form and brainstorming notes with the task tools.");
+    const body = await ctx.db.query("noteContents").withIndex("by_noteId", q => q.eq("noteId", note._id)).unique();
+    const changes: ArrayBuffer[] = [];
+    let bytes = 0;
+    for await (const { data } of ctx.db.query("noteChanges")
+      .withIndex("by_noteId_and_sequence", q => q.eq("noteId", note._id).gt("sequence", after))) {
+      changes.push(data);
+      bytes += data.byteLength;
+      if (changes.length >= 256 || bytes >= 2_000_000) break;
+    }
+    // Every device seeds the editor from the note's first HTML, as `noteRecord` sends it.
+    return { id: note._id, version: note.contentVersion ?? 0, seed: body?.initialContent ?? body?.content ?? "", changes };
   },
 });
