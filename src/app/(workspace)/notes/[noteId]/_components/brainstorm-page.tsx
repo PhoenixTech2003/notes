@@ -69,7 +69,8 @@ export function BrainstormPage({ noteId }: { noteId: string }) {
   // Tasks still in every other brainstorming note, for the due-date calendar.
   const otherTasks = otherNotes.flatMap((other) =>
     readTasks(other.templateValues)
-      .filter((task) => !task.transferred && task.dueDate)
+      // Dated, or with a dated subtask.
+      .filter((task) => !task.transferred && (task.dueDate || task.subtasks.some((subtask) => subtask.dueDate)))
       .map((task): NoteTask => ({ noteId: other.id, noteTitle: other.title, link: readLink(other.templateValues), task })),
   );
   const agendaTasks = [...editable.map((task): NoteTask => ({ noteId, noteTitle: note.title, link, task })), ...otherTasks];
@@ -232,7 +233,20 @@ export function BrainstormPage({ noteId }: { noteId: string }) {
           </div>
 
           <DueAgendaContext
-            value={{ noteId, tasks: agendaTasks, reschedule, todos: todoCalendar.todos, rescheduleTodo: todoCalendar.reschedule }}
+            value={{
+              noteId,
+              tasks: agendaTasks,
+              reschedule,
+              todos: todoCalendar.todos,
+              rescheduleTodo: todoCalendar.reschedule,
+              completeTodo: (todo) => void todoCalendar.complete(todo),
+              update: (owner, values) =>
+                owner === noteId
+                  ? save(values)
+                  : updateNoteTemplateValues(owner, values).catch((cause: unknown) =>
+                      toast.add({ type: "error", title: "Unable to save this change", description: errorMessage(cause) }),
+                    ),
+            }}
           >
             <ol className="mt-6 flex flex-col gap-3">
               {cards.map((task) => (

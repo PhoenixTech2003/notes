@@ -19,6 +19,9 @@ export function useTodoCalendar(connected: boolean) {
   const snapshot = useQuery(api.note.queries.todoCalendar, connected ? {} : "skip");
   const fill = useAction(api.note.actions.syncTodoCalendar);
   const move = useAction(api.note.actions.rescheduleTodo);
+  const tick = useAction(api.note.actions.completeTodo);
+  // Ticked off since the snapshot: hidden until To-do's next one leaves them out.
+  const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
   const filled = useRef(false);
   // Moves made since the snapshot taken at `after`.
   const [moves, setMoves] = useState<{ after: number; due: Record<string, Due> }>({ after: 0, due: {} });
@@ -34,6 +37,7 @@ export function useTodoCalendar(connected: boolean) {
   const moved = syncedAt > moves.after ? {} : moves.due;
   const todos = connected
     ? (snapshot?.todos ?? []).flatMap((todo) => {
+        if (ticked.has(todo.id)) return [];
         const due = moved[todo.id];
         return !due ? [todo] : due.dueDate ? [{ ...todo, ...due }] : [];
       })
@@ -49,5 +53,19 @@ export function useTodoCalendar(connected: boolean) {
     }
   }
 
-  return { todos, reschedule };
+  async function complete(todo: CalendarTodo) {
+    setTicked((current) => new Set(current).add(todo.id));
+    try {
+      await tick({ id: todo.id, completed: true });
+    } catch (cause) {
+      setTicked((current) => {
+        const next = new Set(current);
+        next.delete(todo.id);
+        return next;
+      });
+      toast.add({ type: "error", title: "Unable to tick this To-do task off", description: errorMessage(cause) });
+    }
+  }
+
+  return { todos, reschedule, complete };
 }

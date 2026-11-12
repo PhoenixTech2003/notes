@@ -3,7 +3,8 @@ import * as Haptics from "expo-haptics";
 import { CalendarDays, ChevronLeft, ChevronRight, Clock, Move, X } from "lucide-react-native";
 import { useRef, useState } from "react";
 import { Modal, Pressable, ScrollView, StyleSheet, TextInput, View, type TextInputInstance } from "react-native";
-import { Button, Caption, IconButton, Segmented, Text } from "./ui";
+import { router } from "expo-router";
+import { Button, Caption, Checkbox, IconButton, Segmented, Text } from "./ui";
 import type { Agenda, AgendaItem } from "~/lib/due-agenda";
 import { fonts, useTheme } from "~/lib/theme";
 
@@ -35,10 +36,13 @@ export function CalendarDialog({
 }) {
   return (
     <Modal visible={open} transparent animationType="fade" statusBarTranslucent onRequestClose={onClose}>
-      <Pressable accessibilityLabel="Close the calendar" onPress={onClose} style={styles.backdrop}>
+      <View style={styles.backdrop}>
+        {/* Behind the card, not around it: a touchable around the card would
+            take the touches its scrolling agenda needs. */}
+        <Pressable accessibilityLabel="Close the calendar" onPress={onClose} style={StyleSheet.absoluteFill} />
         {/* Keyed so each opening starts on the chosen day's month. */}
         {open && <Month key={value} value={value} agenda={agenda} onPick={onPick} onClose={onClose} />}
-      </Pressable>
+      </View>
     </Modal>
   );
 }
@@ -71,8 +75,7 @@ function Month({ value, agenda, onPick, onClose }: { value: string; agenda?: Age
   };
 
   return (
-    // Taps inside the card stay inside it.
-    <Pressable onPress={() => undefined} style={[styles.card, { borderColor: theme.hairline, backgroundColor: theme.card }]}>
+    <View style={[styles.card, { borderColor: theme.hairline, backgroundColor: theme.card }]}>
       <Caption style={{ paddingHorizontal: 20, paddingTop: 20, fontSize: 13 }}>{agenda && picked ? format(fromKey(picked), "EEE d MMM yyyy") : "Pick a date"}</Caption>
       <View style={styles.monthBar}>
         <IconButton icon={ChevronLeft} label="Previous month" onPress={() => shift(-1)} />
@@ -134,6 +137,16 @@ function Month({ value, agenda, onPick, onClose }: { value: string; agenda?: Age
             agenda.onClear(item);
             if (moving?.id === item.id) setMoving(null);
           }}
+          onComplete={(item) => {
+            void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+            agenda.onComplete(item);
+            if (moving?.id === item.id) setMoving(null);
+          }}
+          onOpen={(item) => {
+            // The calendar closes first, so the note opens on top.
+            onClose();
+            if (item.noteId) router.push({ pathname: "/note/[id]", params: { id: item.noteId } });
+          }}
         />
       )}
       <View style={styles.footer}>
@@ -143,7 +156,7 @@ function Month({ value, agenda, onPick, onClose }: { value: string; agenda?: Age
           {agenda && <Button label="Done" size="sm" onPress={() => (picked && picked !== value ? onPick(picked) : onClose())} />}
         </View>
       </View>
-    </Pressable>
+    </View>
   );
 }
 
@@ -154,12 +167,16 @@ function AgendaList({
   moving,
   onMove,
   onClear,
+  onComplete,
+  onOpen,
 }: {
   items: AgendaItem[];
   day: Date;
   moving: AgendaItem | null;
   onMove: (item: AgendaItem | null) => void;
   onClear: (item: AgendaItem) => void;
+  onComplete: (item: AgendaItem) => void;
+  onOpen: (item: AgendaItem) => void;
 }) {
   const theme = useTheme();
   return (
@@ -175,14 +192,21 @@ function AgendaList({
             return (
               <View key={item.id} style={[styles.agendaRow, active && { backgroundColor: theme.muted }]}>
                 {item.accent && <View style={[styles.agendaAccent, { backgroundColor: item.accent }]} />}
-                <View style={{ flex: 1, minWidth: 0 }}>
+                <Checkbox size={20} checked={false} label={`Tick off “${item.title}”`} onChange={() => onComplete(item)} />
+                <Pressable
+                  disabled={!item.noteId}
+                  accessibilityRole={item.noteId ? "link" : undefined}
+                  accessibilityHint={item.noteId ? "Opens its note" : undefined}
+                  onPress={() => onOpen(item)}
+                  style={{ flex: 1, minWidth: 0 }}
+                >
                   <Text numberOfLines={1} style={{ fontFamily: fonts.sansMedium, fontSize: 14 }}>
                     {item.title}
                   </Text>
                   <Caption numberOfLines={1} style={{ fontSize: 12 }}>
                     {item.source}
                   </Caption>
-                </View>
+                </Pressable>
                 {item.hasTime && <Caption style={{ fontSize: 12, fontVariant: ["tabular-nums"] }}>{format(item.date, "HH:mm")}</Caption>}
                 <Pressable
                   hitSlop={6}

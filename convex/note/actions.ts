@@ -87,6 +87,17 @@ export const syncTodoCalendar = action({
   },
 });
 
+/** Ticks a To-do todo or subtask off, or reopens it. */
+export const completeTodo = action({
+  args: { id: v.string(), completed: v.boolean() },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const user = await authComponent.getAuthUser(ctx);
+    await callTodo(ctx, user._id, "/notes/complete", args);
+    return null;
+  },
+});
+
 /** Moves a To-do todo to another day, or takes it off the calendar with an empty day. */
 export const rescheduleTodo = action({
   args: { todoId: v.string(), dueDate: v.string(), dueTime: v.string() },

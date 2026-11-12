@@ -20,11 +20,15 @@ export type AgendaItem = {
   source: string;
   /** Priority ink down the row's edge; none leaves it plain. */
   accent?: string;
+  /** The note it lives in, to open; To-do's items have none. */
+  noteId?: string;
 };
 export type Agenda = {
   items: AgendaItem[];
   onMove: (item: AgendaItem, day: Date) => void;
   onClear: (item: AgendaItem) => void;
+  /** Ticks it off; it then leaves the calendar. */
+  onComplete: (item: AgendaItem) => void;
 };
 
 const TODO = "todo:";
@@ -44,23 +48,43 @@ export function useDueAgenda(noteId: string, taskId: string): Agenda {
   const todoCalendar = useTodoCalendar(Boolean(connection));
   const ink: Record<Priority, string | undefined> = { none: undefined, low: theme.ring, medium: theme.ochre, high: theme.accent };
 
-  const tasks = Object.values(notes)
+  const open = Object.values(notes)
     .filter((note) => !note.deleted && note.templateKey === brainstorming.key && isLive(folders, note.folderId))
     .flatMap((note) =>
       readTasks(note.templateValues)
-        .filter((task) => !task.transferred && task.dueDate && !(note.id === noteId && task.id === taskId))
+        .filter((task) => !task.transferred && !task.completed)
         .map((task) => ({ note, task, link: readLink(note.templateValues) })),
     );
+  const tasks = open.filter(({ note, task }) => task.dueDate && !(note.id === noteId && task.id === taskId));
+  // Open tasks' open subtasks with a day of their own.
+  const subtasks = open.flatMap(({ note, task }) =>
+    task.subtasks
+      .filter((subtask) => subtask.dueDate && !subtask.completed && subtask.id !== taskId)
+      .map((subtask) => ({ note, parent: task, subtask })),
+  );
 
   function apply(id: string, due: (entry: Due) => Due) {
     const todo = id.startsWith(TODO) && todoCalendar.todos.find((entry) => TODO + entry.id === id);
     if (todo) return todoCalendar.reschedule(todo, due(todo));
     const entry = tasks.find(({ note, task }) => `${note.id}:${task.id}` === id);
-    if (!entry) return;
-    const next = due(entry.task);
-    // Without a due date there is nothing to repeat from.
-    const values = entryValues(entry.task.id, followDue(entry.task, next.dueDate ? next : { ...next, recurrence: undefined }));
-    actions.updateNoteTemplateValues(entry.note.id, values).catch(showError);
+    if (entry) {
+      const next = due(entry.task);
+      // Without a due date there is nothing to repeat from.
+      const values = entryValues(entry.task.id, followDue(entry.task, next.dueDate ? next : { ...next, recurrence: undefined }));
+      return void actions.updateNoteTemplateValues(entry.note.id, values).catch(showError);
+    }
+    const part = subtasks.find(({ note, subtask }) => `${note.id}:${subtask.id}` === id);
+    if (part)
+      actions
+        .updateNoteTemplateValues(part.note.id, entryValues(part.subtask.id, followDue(part.subtask, due(part.subtask))))
+        .catch(showError);
+  }
+
+  function complete(id: string) {
+    const todo = id.startsWith(TODO) && todoCalendar.todos.find((entry) => TODO + entry.id === id);
+    if (todo) return void todoCalendar.complete(todo);
+    const [owner, entryId] = id.split(":");
+    if (owner && entryId) actions.updateNoteTemplateValues(owner, entryValues(entryId, { completed: true })).catch(showError);
   }
 
   return {
@@ -76,16 +100,36 @@ export function useDueAgenda(noteId: string, taskId: string): Agenda {
           link ? `${link.workspaceTitle} › ${link.listTitle}` : "No To-do list yet",
         ),
         accent: ink[task.priority],
+        noteId: note.id,
+      })),
+      ...subtasks.map(({ note, parent, subtask }) => ({
+        id: `${note.id}:${subtask.id}`,
+        title: subtask.title || "Untitled subtask",
+        date: dueAt(subtask),
+        hasTime: Boolean(subtask.dueTime),
+        source: details(
+          subtask.priority,
+          `↳ ${parent.title || "Untitled task"}`,
+          note.id === noteId ? "This note" : `Notes · ${note.title || "Untitled"}`,
+        ),
+        accent: ink[subtask.priority],
+        noteId: note.id,
       })),
       ...todoCalendar.todos.map((todo) => ({
         id: TODO + todo.id,
         title: todo.title,
         date: dueAt(todo),
         hasTime: Boolean(todo.dueTime),
-        source: details(todo.priority, "To-do", todo.workspaceTitle && todo.listTitle ? `${todo.workspaceTitle} › ${todo.listTitle}` : todo.listTitle || "Inbox"),
+        source: details(
+          todo.priority,
+          todo.parentId ? `↳ ${todo.parentTitle || "A todo"}` : "",
+          "To-do",
+          todo.workspaceTitle && todo.listTitle ? `${todo.workspaceTitle} › ${todo.listTitle}` : todo.listTitle || "Inbox",
+        ),
         accent: ink[todo.priority],
       })),
     ],
+    onComplete: (item) => complete(item.id),
     onMove: (item, day) =>
       apply(item.id, (entry) => {
         const due = { dueDate: format(day, "yyyy-MM-dd"), dueTime: entry.dueTime };
@@ -106,6 +150,9 @@ function useTodoCalendar(connected: boolean) {
   const snapshot = useQuery(api.note.queries.todoCalendar, connected ? {} : "skip");
   const fill = useAction(api.note.actions.syncTodoCalendar);
   const move = useAction(api.note.actions.rescheduleTodo);
+  const tick = useAction(api.note.actions.completeTodo);
+  // Ticked off since the snapshot: hidden until To-do's next one leaves them out.
+  const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
   const filled = useRef(false);
   const [moves, setMoves] = useState<{ after: number; due: Record<string, Due> }>({ after: 0, due: {} });
 
@@ -120,6 +167,7 @@ function useTodoCalendar(connected: boolean) {
   const moved = syncedAt > moves.after ? {} : moves.due;
   const todos = connected
     ? (snapshot?.todos ?? []).flatMap((todo) => {
+        if (ticked.has(todo.id)) return [];
         const due = moved[todo.id];
         return !due ? [todo] : due.dueDate ? [{ ...todo, ...due }] : [];
       })
@@ -135,5 +183,19 @@ function useTodoCalendar(connected: boolean) {
     }
   }
 
-  return { todos, reschedule };
+  async function complete(todo: CalendarTodo) {
+    setTicked((current) => new Set(current).add(todo.id));
+    try {
+      await tick({ id: todo.id, completed: true });
+    } catch (error) {
+      setTicked((current) => {
+        const next = new Set(current);
+        next.delete(todo.id);
+        return next;
+      });
+      showError(error);
+    }
+  }
+
+  return { todos, reschedule, complete };
 }

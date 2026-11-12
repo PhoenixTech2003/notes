@@ -175,9 +175,18 @@ export const noteCalendarFor = internalQuery({
     const result = [];
     for (const note of await brainstormNotes(ctx, ownerId)) {
       const values = note.templateValues ?? {};
-      for (const task of openTasks(values))
-        if (task.dueDate >= from && task.dueDate <= to && values[`${task.entryId}:completed`] !== DONE)
+      for (const task of openTasks(values)) {
+        const taskOpen = values[`${task.entryId}:completed`] !== DONE;
+        if (taskOpen && task.dueDate >= from && task.dueDate <= to)
           result.push({ noteId: note._id, noteTitle: note.title, entryId: task.entryId, title: task.title, dueDate: task.dueDate, dueTime: task.dueTime, priority: task.priority });
+        // Its open subtasks with a day of their own, under the task's title.
+        for (const sub of task.subtasks)
+          if (taskOpen && !sub.completed && sub.title.trim() && sub.dueDate >= from && sub.dueDate <= to)
+            result.push({
+              noteId: note._id, noteTitle: note.title, entryId: sub.entryId, title: sub.title, dueDate: sub.dueDate, dueTime: sub.dueTime,
+              priority: sub.priority, parentEntryId: task.entryId, parentTitle: task.title,
+            });
+      }
     }
     // The soonest 500, so a snapshot stays well inside one document.
     return result.sort((a, b) => a.dueDate.localeCompare(b.dueDate)).slice(0, 500);
@@ -220,7 +229,8 @@ export const rescheduleEntry = internalMutation({
       throw new ConvexError("Send the day as YYYY-MM-DD and the time as HH:mm");
     const note = await brainstormNote(ctx, ownerId, noteId);
     const values = note?.templateValues ?? {};
-    const task = openTasks(values).find(entry => entry.entryId === entryId);
+    // A task, or one of an open task's subtasks.
+    const task = openTasks(values).flatMap(entry => [entry, ...entry.subtasks]).find(entry => entry.entryId === entryId);
     if (!note || !task) throw new ConvexError("That task is no longer open in Notes");
     // Reminders keep their distance from the due date; the day and time are wall-clock.
     const shift = task.dueDate && dueDate ? wallClock(dueDate, dueTime) - wallClock(task.dueDate, task.dueTime) : 0;

@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import { CalendarClockIcon, MoveIcon, XIcon } from "lucide-react";
+import { CalendarClockIcon, CheckIcon, MoveIcon, XIcon } from "lucide-react";
+import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Calendar } from "@/components/ui/calendar";
 import {
@@ -37,11 +38,15 @@ export type AgendaItem = {
   source?: string;
   /** Priority ink down the row's edge; none leaves it plain. */
   accent?: string;
+  /** Where opening it goes, when it lives in Notes. */
+  href?: string;
 };
 export type Agenda = {
   items: AgendaItem[];
   onMove: (item: AgendaItem, day: Date) => void;
   onClear: (item: AgendaItem) => void;
+  /** Ticks it off; it then leaves the calendar. */
+  onComplete?: (item: AgendaItem) => void;
 };
 
 /** The next 5-minute slot from now, where a past time moves to. */
@@ -210,6 +215,13 @@ export function DateTimePicker({
                 agenda.onClear(item);
                 if (moving?.id === item.id) setMoving(null);
               }}
+              onComplete={
+                agenda.onComplete &&
+                ((item) => {
+                  agenda.onComplete?.(item);
+                  if (moving?.id === item.id) setMoving(null);
+                })
+              }
             />
           )}
         </div>
@@ -254,12 +266,14 @@ function AgendaList({
   moving,
   onMove,
   onClear,
+  onComplete,
 }: {
   items: AgendaItem[];
   day: Date;
   moving: AgendaItem | null;
   onMove: (item: AgendaItem | null) => void;
   onClear: (item: AgendaItem) => void;
+  onComplete?: (item: AgendaItem) => void;
 }) {
   return (
     // No width of its own (w-0), so long titles truncate at the calendar's width instead of widening the dialog.
@@ -277,8 +291,26 @@ function AgendaList({
               data-moving={moving?.id === item.id}
             >
               {item.accent && <span aria-hidden className="absolute inset-y-1.5 left-0 w-[3px] rounded-full" style={{ background: item.accent }} />}
+              {onComplete && (
+                <button
+                  type="button"
+                  role="checkbox"
+                  aria-checked={false}
+                  aria-label={`Tick off “${item.title}”`}
+                  onClick={() => onComplete(item)}
+                  className="group/tick flex size-4 shrink-0 items-center justify-center rounded-[4px] border border-input transition-colors hover:border-primary"
+                >
+                  <CheckIcon aria-hidden className="hidden size-3 text-primary group-hover/tick:block" />
+                </button>
+              )}
               <span className="flex min-w-0 flex-1 flex-col">
-                <span className="truncate text-sm">{item.title}</span>
+                {item.href ? (
+                  <Link href={item.href} className="truncate text-sm hover:underline">
+                    {item.title}
+                  </Link>
+                ) : (
+                  <span className="truncate text-sm">{item.title}</span>
+                )}
                 {item.source && <span className="truncate text-xs text-muted-foreground">{item.source}</span>}
               </span>
               {item.hasTime && <span className="shrink-0 font-mono text-xs text-muted-foreground tabular-nums">{timeFmt.format(item.date)}</span>}

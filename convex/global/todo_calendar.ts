@@ -23,6 +23,7 @@ export function calendarTodos(todos: Partial<CalendarTodo>[]): CalendarTodo[] {
     id: String(todo.id ?? ""), title: String(todo.title ?? ""), dueDate: String(todo.dueDate ?? ""), dueTime: String(todo.dueTime ?? ""),
     priority: PRIORITIES.find(p => p === todo.priority) ?? "none",
     workspaceTitle: String(todo.workspaceTitle ?? ""), listTitle: String(todo.listTitle ?? ""), recurring: todo.recurring === true,
+    ...(typeof todo.parentId === "string" && todo.parentId ? { parentId: todo.parentId, parentTitle: String(todo.parentTitle ?? "") } : {}),
   }));
 }
 

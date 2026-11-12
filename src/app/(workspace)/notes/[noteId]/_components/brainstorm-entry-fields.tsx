@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent } from "@/components/ui/collapsible";
 import { Input } from "@/components/ui/input";
 import { Toggle } from "@/components/ui/toggle";
-import type { Priority, Task, TodoListLink } from "@/lib/templates/brainstorming";
+import { entryValues, followDue, type Priority, type Task, type TodoListLink } from "@/lib/templates/brainstorming";
 import type { CalendarTodo } from "@/hooks/use-todo-calendar";
 import {
   describeRecurrence,
@@ -99,6 +99,10 @@ export const DueAgendaContext = createContext<{
   reschedule: (entry: NoteTask, due: Due) => void;
   todos: CalendarTodo[];
   rescheduleTodo: (todo: CalendarTodo, due: Due) => void;
+  /** Ticks a To-do todo or subtask off. */
+  completeTodo: (todo: CalendarTodo) => void;
+  /** Writes values to a note: how subtasks are moved and tasks ticked off. */
+  update: (noteId: string, values: Record<string, string>) => void;
 } | null>(null);
 
 const TODO = "todo:";
@@ -114,18 +118,35 @@ const accent = (priority: Priority | undefined) => (priority && priority !== "no
 function useDueAgenda(entryId: string | undefined): Agenda | undefined {
   const context = use(DueAgendaContext);
   if (!context) return undefined;
-  const { noteId, tasks, reschedule, todos, rescheduleTodo } = context;
+  const { noteId, tasks, reschedule, todos, rescheduleTodo, completeTodo, update } = context;
   // Moving or clearing reaches the note task or To-do todo the item stands for.
   function apply(id: string, due: (entry: Due) => Due) {
     const todo = id.startsWith(TODO) && todos.find((entry) => TODO + entry.id === id);
     if (todo) return rescheduleTodo(todo, due(todo));
     const entry = tasks.find((candidate) => entryKey(candidate) === id);
-    if (entry) reschedule(entry, due(entry.task));
+    if (entry) return reschedule(entry, due(entry.task));
+    const part = subtasks.find((candidate) => candidate.id === id);
+    if (part) update(part.noteId, entryValues(part.subtask.id, followDue(part.subtask, due(part.subtask))));
   }
+  function complete(id: string) {
+    const todo = id.startsWith(TODO) && todos.find((entry) => TODO + entry.id === id);
+    if (todo) return completeTodo(todo);
+    const entry = tasks.find((candidate) => entryKey(candidate) === id);
+    const part = subtasks.find((candidate) => candidate.id === id);
+    const owner = entry?.noteId ?? part?.noteId;
+    const entryId = entry?.task.id ?? part?.subtask.id;
+    if (owner && entryId) update(owner, entryValues(entryId, { completed: true }));
+  }
+  // Every open task's open subtasks that have a day of their own.
+  const subtasks = tasks.filter((entry) => !entry.task.completed).flatMap((entry) =>
+    entry.task.subtasks
+      .filter((subtask) => subtask.dueDate && !subtask.completed && subtask.id !== entryId)
+      .map((subtask) => ({ id: `${entry.noteId}:${subtask.id}`, noteId: entry.noteId, noteTitle: entry.noteTitle, parent: entry.task, subtask })),
+  );
   return {
     items: [
       ...tasks
-        .filter((entry) => entry.task.dueDate && !(entry.noteId === noteId && entry.task.id === entryId))
+        .filter((entry) => entry.task.dueDate && !entry.task.completed && !(entry.noteId === noteId && entry.task.id === entryId))
         .map((entry) => ({
           id: entryKey(entry),
           title: entry.task.title || "Untitled task",
@@ -137,7 +158,21 @@ function useDueAgenda(entryId: string | undefined): Agenda | undefined {
             entry.link ? `${entry.link.workspaceTitle} › ${entry.link.listTitle}` : "No To-do list yet",
           ),
           accent: accent(entry.task.priority),
+          href: `/notes/${entry.noteId}`,
         })),
+      ...subtasks.map((part) => ({
+        id: part.id,
+        title: part.subtask.title || "Untitled subtask",
+        date: dueAt(part.subtask),
+        hasTime: Boolean(part.subtask.dueTime),
+        source: details(
+          part.subtask.priority,
+          `↳ ${part.parent.title || "Untitled task"}`,
+          part.noteId === noteId ? "This note" : `Notes · ${part.noteTitle || "Untitled"}`,
+        ),
+        accent: accent(part.subtask.priority),
+        href: `/notes/${part.noteId}`,
+      })),
       ...todos.map((todo) => ({
         id: TODO + todo.id,
         title: todo.title,
@@ -145,12 +180,14 @@ function useDueAgenda(entryId: string | undefined): Agenda | undefined {
         hasTime: Boolean(todo.dueTime),
         source: details(
           todo.priority,
+          todo.parentId ? `↳ ${todo.parentTitle || "A todo"}` : "",
           "To-do",
           todo.workspaceTitle && todo.listTitle ? `${todo.workspaceTitle} › ${todo.listTitle}` : todo.listTitle || "Inbox",
         ),
         accent: accent(todo.priority),
       })),
     ],
+    onComplete: (item) => complete(item.id),
     onMove: (item, day) =>
       apply(item.id, (entry) => {
         const due = { dueDate: dateKey(day), dueTime: entry.dueTime };
