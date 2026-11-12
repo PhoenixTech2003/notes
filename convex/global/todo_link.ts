@@ -71,7 +71,11 @@ export function openTasks(values: Record<string, string>) {
         priority: PRIORITIES.find(p => p === values[`${id}:priority`]) ?? "none",
         ...(rule ? { recurrence: rule } : {}),
         ...(Number.isFinite(createdAt) && createdAt > 0 ? { createdAt } : {}),
-        subtasks: ids(values[`${id}:subtasks`]).map(subId => ({ ...entry(values, subId), completed: values[`${subId}:completed`] === DONE })),
+        subtasks: ids(values[`${id}:subtasks`]).map(subId => ({
+          ...entry(values, subId),
+          completed: values[`${subId}:completed`] === DONE,
+          priority: PRIORITIES.find(p => p === values[`${subId}:priority`]) ?? "none",
+        })),
       };
     });
 }

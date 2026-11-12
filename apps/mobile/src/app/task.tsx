@@ -10,6 +10,7 @@ import {
   readTasks,
   removeSubtaskValues,
   removeTaskValues,
+  sortSubtasks,
   type Priority,
   type SubtaskChanges,
   type Task,
@@ -47,6 +48,12 @@ export default function TaskSheet() {
 function TaskForm({ task, tasks, agenda, save }: { task: Task; tasks: Task[]; agenda: Agenda; save: (changes: Record<string, string>) => void }) {
   const theme = useTheme();
   const locked = task.transferred;
+  const ink: Record<Priority, string> = { none: theme.hairline, low: theme.ring, medium: theme.ochre, high: theme.accent };
+  const pickPriority = (id: string, title: string) =>
+    showDialog(`Priority for ${title || "this subtask"}`, undefined, [
+      ...PRIORITIES.map((priority) => ({ text: PRIORITY_LABEL[priority], onPress: () => updateSubtask(id, { priority }) })),
+      { text: "Cancel", style: "cancel" as const },
+    ]);
   const update = (changes: TaskChanges) => save(entryValues(task.id, followDue(task, changes)));
   const updateSubtask = (id: string, changes: SubtaskChanges) => save(entryValues(id, changes));
 
@@ -107,8 +114,18 @@ function TaskForm({ task, tasks, agenda, save }: { task: Task; tasks: Task[]; ag
       <View style={{ gap: 10 }}>
         <Label text={task.subtasks.length ? `Subtasks · ${task.subtasks.filter((subtask) => subtask.completed).length}/${task.subtasks.length}` : "Subtasks"} />
         <View style={[styles.steps, { borderColor: theme.controlBorder, backgroundColor: theme.card }]}>
-          {task.subtasks.map((subtask, index) => (
+          {sortSubtasks(task.subtasks).map((subtask, index) => (
             <View key={subtask.id} style={[styles.step, index > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: theme.hairline }]}>
+              {/* Its priority: the stroke a task carries, tapped to change. */}
+              <Pressable
+                hitSlop={10}
+                disabled={locked}
+                accessibilityRole="button"
+                accessibilityLabel={`Priority: ${PRIORITY_LABEL[subtask.priority]}`}
+                onPress={() => pickPriority(subtask.id, subtask.title)}
+              >
+                <View style={{ width: 4, height: 22, borderRadius: 2, backgroundColor: ink[subtask.priority], opacity: subtask.completed ? 0.35 : 1 }} />
+              </Pressable>
               <Checkbox size={20} checked={subtask.completed} disabled={locked} label={subtask.title || "Subtask"} onChange={(completed) => updateSubtask(subtask.id, { completed })} />
               <TextInput
                 defaultValue={subtask.title}

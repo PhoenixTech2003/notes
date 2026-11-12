@@ -30,7 +30,7 @@ type Entry = {
 };
 
 /** A To-do app `subTasks` row, minus what the server owns. */
-export type Subtask = Entry & { completed: boolean };
+export type Subtask = Entry & { completed: boolean; priority: Priority };
 
 /** A To-do app `todos` row and its subtasks, minus what the server owns. */
 export type Task = Entry & {
@@ -85,21 +85,40 @@ function readEntry(id: string, values: Record<string, string>): Entry {
   };
 }
 
+const readPriority = (id: string, values: Record<string, string>): Priority =>
+  PRIORITIES.find((option) => option === values[key(id, "priority")]) ?? "none";
+
 export function readTasks(values: Record<string, string>): Task[] {
   return ids(values[ORDER_KEY]).map((id) => {
-    const priority = values[key(id, "priority")];
     return {
       ...readEntry(id, values),
       recurrence: parseRecurrence(values[key(id, "recurrence")]),
-      priority: PRIORITIES.find((option) => option === priority) ?? "none",
+      priority: readPriority(id, values),
       transferred: !!values[key(id, "transfer")],
       completed: values[key(id, "completed")] === DONE,
       subtasks: ids(values[key(id, "subtasks")]).map((subtaskId) => ({
         ...readEntry(subtaskId, values),
         completed: values[key(subtaskId, "completed")] === DONE,
+        priority: readPriority(subtaskId, values),
       })),
     };
   });
+}
+
+const PRIORITY_RANK: Record<Priority, number> = { high: 0, medium: 1, low: 2, none: 3 };
+
+/**
+ * Subtasks as the To-do app lists them: open ones first, then highest
+ * priority, then earliest due, undated last. Their stored order is kept.
+ */
+export function sortSubtasks(subtasks: Subtask[]): Subtask[] {
+  const due = (subtask: Subtask) => (subtask.dueDate ? `${subtask.dueDate} ${subtask.dueTime || "99:99"}` : "\uffff");
+  return [...subtasks].sort(
+    (a, b) =>
+      Number(a.completed) - Number(b.completed) ||
+      PRIORITY_RANK[a.priority] - PRIORITY_RANK[b.priority] ||
+      due(a).localeCompare(due(b)),
+  );
 }
 
 /**

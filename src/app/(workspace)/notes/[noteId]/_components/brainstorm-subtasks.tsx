@@ -8,14 +8,15 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import type { Subtask, SubtaskChanges } from "@/lib/templates/brainstorming";
+import { sortSubtasks, type Priority, type Subtask, type SubtaskChanges } from "@/lib/templates/brainstorming";
 import { DUE_INK, dueMark } from "@/lib/todo/due";
 import { reminderChoices, resolveReminders, type ReminderChoice } from "@/lib/todo/reminders";
-import { DueBand, ReminderBand } from "./brainstorm-entry-fields";
+import { DueBand, PRIORITY_INK, PriorityBand, ReminderBand } from "./brainstorm-entry-fields";
 
 /**
  * A task's subtasks. In the To-do app a subtask is a task in its own right:
- * a title, a note, a due date and reminders, ticked off on its own.
+ * a title, a note, a due date, reminders and a priority, ticked off on its
+ * own, and listed the way To-do lists them.
  */
 export function BrainstormSubtasks({
   subtasks,
@@ -51,10 +52,16 @@ export function BrainstormSubtasks({
 
       {subtasks.length ? (
         <ul className="mt-1 ml-19">
-          {subtasks.map((subtask) => {
+          {sortSubtasks(subtasks).map((subtask) => {
             const due = dueMark(subtask.dueDate, subtask.dueTime);
             return (
               <li key={subtask.id} className="flex items-start gap-2.5 py-1.5">
+                {/* Its priority, as the stroke a task carries down its edge. */}
+                <span
+                  aria-hidden
+                  className={`mt-0.5 h-4 w-[3px] shrink-0 rounded-full ${subtask.completed ? "opacity-30" : ""}`}
+                  style={{ background: PRIORITY_INK[subtask.priority] }}
+                />
                 <Checkbox
                   className="mt-0.5"
                   aria-label={`${subtask.title} done`}
@@ -64,6 +71,7 @@ export function BrainstormSubtasks({
                 <button type="button" className="flex min-w-0 flex-1 flex-col items-start gap-0.5 rounded-sm text-left" onClick={() => setEditing(subtask)}>
                   <span className={`text-sm ${subtask.completed ? "text-muted-foreground line-through decoration-muted-foreground/50" : ""}`}>
                     {subtask.title}
+                    {subtask.priority !== "none" && <span className="sr-only">, {subtask.priority} priority</span>}
                   </span>
                   {(subtask.description || subtask.reminders.length > 0) && (
                     <span className="flex max-w-full items-center gap-3 text-xs text-muted-foreground">
@@ -118,7 +126,7 @@ export function BrainstormSubtasks({
   );
 }
 
-/** The To-do app's subtask form: title, note, due date and reminders. */
+/** The To-do app's subtask form: title, note, due date, reminders and priority. */
 function SubtaskForm({
   subtask,
   onSave,
@@ -132,6 +140,7 @@ function SubtaskForm({
   const [title, setTitle] = useState(subtask?.title ?? "");
   const [description, setDescription] = useState(subtask?.description ?? "");
   const [due, setDue] = useState({ dueDate: subtask?.dueDate ?? "", dueTime: subtask?.dueTime ?? "" });
+  const [priority, setPriority] = useState<Priority>(subtask?.priority ?? "none");
   // Held relative to the due date while editing, so they follow it.
   const [reminders, setReminders] = useState<ReminderChoice[]>(() =>
     reminderChoices(subtask?.reminders ?? [], subtask?.dueDate, subtask?.dueTime),
@@ -147,6 +156,7 @@ function SubtaskForm({
           title: title.trim(),
           description: description.trim(),
           ...due,
+          priority,
           reminders: resolveReminders(reminders, due.dueDate, due.dueTime),
         });
       }}
@@ -162,6 +172,7 @@ function SubtaskForm({
       <div className="border-b border-border/70">
         <DueBand dueDate={due.dueDate} dueTime={due.dueTime} onChange={setDue} />
         <ReminderBand choices={reminders} onChange={setReminders} dueDate={due.dueDate} dueTime={due.dueTime} />
+        <PriorityBand value={priority} onChange={setPriority} />
       </div>
       <DialogFooter className="items-center">
         {onDelete && (

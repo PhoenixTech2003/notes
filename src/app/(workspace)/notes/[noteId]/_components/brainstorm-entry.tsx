@@ -4,7 +4,7 @@ import type { CSSProperties } from "react";
 import { BellIcon, CheckIcon, ListChecksIcon, Maximize2Icon, Minimize2Icon, RepeatIcon, SendIcon, Trash2Icon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import type { Subtask, SubtaskChanges, Task, TaskChanges } from "@/lib/templates/brainstorming";
+import { sortSubtasks, type Subtask, type SubtaskChanges, type Task, type TaskChanges } from "@/lib/templates/brainstorming";
 import { DUE_INK, dueMark } from "@/lib/todo/due";
 import { describeRecurrence } from "@/lib/todo/recurrence";
 import { describeReminder, reminderChoices, resolveReminders } from "@/lib/todo/reminders";
@@ -270,7 +270,7 @@ function TransferredEntry({ task, open, onOpenChange }: { task: Task; open: bool
           {task.subtasks.length > 0 && (
             <Band label={`Subtasks ${done}/${task.subtasks.length}`}>
               <ul className="flex flex-col gap-1.5 pt-1">
-                {task.subtasks.map((subtask) => (
+                {sortSubtasks(task.subtasks).map((subtask) => (
                   <li key={subtask.id} className={cn("flex items-start gap-2", subtask.completed && "text-muted-foreground line-through")}>
                     <CheckIcon className={cn("mt-0.5 size-3.5 shrink-0", !subtask.completed && "invisible")} />
                     {subtask.title || "Untitled subtask"}
