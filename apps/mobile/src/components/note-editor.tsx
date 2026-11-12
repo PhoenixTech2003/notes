@@ -35,14 +35,12 @@ type Props = {
   /** Online, and the note exists on the server. */
   canSync: boolean;
   persist: (data: string) => Promise<void>;
-  title: string;
   /** The app's palette, so the sheet matches the screens around it. */
   colors: { dark: boolean; background: string; foreground: string; card: string; muted: string; mutedForeground: string; accent: string; margin: string; hairline: string; ring: string };
   pull: (after: number) => Promise<{ sequence: number; data: string }[]>;
   push: (changes: string[]) => Promise<number[]>;
   project: (sequence: number, html: string) => Promise<boolean>;
   onStatus: (status: SaveStatus, message: string) => Promise<void>;
-  onTitle: (title: string) => Promise<void>;
   /** The commands active at the cursor, whenever they change. */
   onActive: (commands: Command[]) => Promise<void>;
   ref?: Ref<EditorRef>;
@@ -225,7 +223,6 @@ export default function NoteEditor({ ref, ...props }: Props) {
     <div>
       <style>{vars + styles}</style>
       <div className="sheet">
-        <Title value={props.title} onCommit={(title) => void props.onTitle(title)} />
         <div ref={element} />
       </div>
     </div>
@@ -257,59 +254,12 @@ function run(editor: Editor, command: Command) {
   })[command]().run();
 }
 
-/** The note's title, written in the sheet like on the web; saved when typing pauses or the field is left. */
-function Title({ value, onCommit }: { value: string; onCommit: (title: string) => void }) {
-  const ref = useRef<HTMLTextAreaElement>(null);
-  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const fit = () => {
-    const el = ref.current;
-    if (!el) return;
-    el.style.height = "auto";
-    el.style.height = `${el.scrollHeight}px`;
-  };
-  // Take a rename from elsewhere unless this field is being typed in.
-  useEffect(() => {
-    const el = ref.current;
-    if (el && document.activeElement !== el && el.value !== value) el.value = value;
-    fit();
-  }, [value]);
-  const commit = () => {
-    clearTimeout(timer.current);
-    onCommit(ref.current?.value.trim() ?? "");
-  };
-  return (
-    <textarea
-      ref={ref}
-      className="title"
-      rows={1}
-      defaultValue={value}
-      placeholder="Untitled"
-      maxLength={200}
-      aria-label="Title"
-      onInput={() => {
-        fit();
-        clearTimeout(timer.current);
-        timer.current = setTimeout(commit, 800);
-      }}
-      onBlur={commit}
-      onKeyDown={(event) => {
-        if (event.key === "Enter") {
-          event.preventDefault();
-          (event.currentTarget.parentElement?.querySelector(".tiptap") as HTMLElement | null)?.focus();
-        }
-      }}
-    />
-  );
-}
-
 const styles = `
   html, body { margin: 0; padding: 0; background: var(--bg); color: var(--fg); -webkit-text-size-adjust: 100%; -webkit-tap-highlight-color: transparent; }
   body { font: 17px/1.75 "Literata", Georgia, "Iowan Old Style", serif; }
   .sheet { position: relative; min-height: 100vh; box-sizing: border-box; padding: 28px 22px 48px 46px; }
-  /* A faint margin rule, as on the web; title and body sit to its right. */
+  /* A faint margin rule, as on the web; the body sits to its right. */
   .sheet::before { content: ""; position: absolute; top: 0; bottom: 0; left: 26px; width: 1px; background: var(--margin); }
-  .title { display: block; width: 100%; box-sizing: border-box; resize: none; overflow: hidden; border: 0; outline: none; padding: 0; margin: 0 0 18px; background: transparent; color: var(--fg); font: 600 30px/1.2 "Literata", Georgia, serif; letter-spacing: -0.02em; }
-  .title::placeholder { color: var(--muted-fg); opacity: .6; }
   .tiptap { outline: none; min-height: 50vh; caret-color: var(--accent); }
   .tiptap > :first-child { margin-top: 0; }
   .tiptap p { margin: 0 0 .75em; }

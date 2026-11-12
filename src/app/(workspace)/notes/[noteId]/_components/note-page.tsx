@@ -108,7 +108,7 @@ function LoadedNote({ noteId, session }: { noteId: string; session: NoteDocument
     store.retry();
   }
   return <>
-    <WorkspaceHeader trail={trail} current={title || "Untitled"}>
+    <WorkspaceHeader trail={trail} current={title} onCurrentChange={changed}>
       <Label className="mr-3 gap-2 text-xs" htmlFor="note-autosave">Autosave<Switch id="note-autosave" size="sm" checked={autosave} onCheckedChange={setAutosaveEnabled} /></Label>
       <span role="status" className="text-xs text-muted-foreground">{error ? "Sync needs attention" : draft || (!autosave && editorStatus.pending) ? "Draft saved on this device" : !online ? "Saved on this device" : pending || editorStatus.pending || editorStatus.saving ? "Saved locally · syncing…" : "Synced"}</span>
       <Button variant="ghost" size="sm" onClick={() => void save().catch(cause => store.errors$[noteId].set(String(cause)))}>Save</Button>
@@ -117,6 +117,6 @@ function LoadedNote({ noteId, session }: { noteId: string; session: NoteDocument
       <p>{shownError}</p>
       <Button variant="ghost" size="icon-sm" className="ml-auto" aria-label="Dismiss message" onClick={() => setDismissed(error)}><XIcon /></Button>
     </div>}
-    <NoteEditor remoteNoteId={note.remoteId} title={title} documentHandle={session.handle} onTitleChange={changed} />
+    <NoteEditor remoteNoteId={note.remoteId} title={title} documentHandle={session.handle} />
   </>;
 }

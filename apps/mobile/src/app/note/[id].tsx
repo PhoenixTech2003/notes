@@ -8,7 +8,13 @@ import {
   MoreHorizontal,
 } from "lucide-react-native";
 import { useCallback, useRef, useState, type ReactNode } from "react";
-import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
+import {
+  ActivityIndicator,
+  Pressable,
+  StyleSheet,
+  TextInput,
+  View,
+} from "react-native";
 import {
   KeyboardAvoidingView,
   useKeyboardState,
@@ -85,14 +91,20 @@ export default function NoteScreen() {
   return <RichText note={note} />;
 }
 
-/** The note page's own top bar: back, where the note lives, its save state and its menu. */
+/**
+ * The note page's own top bar: back, where the note lives, its save state and
+ * its menu. With `onTitle`, the note's title is written here instead of the
+ * sheet, so it names the note without becoming part of it.
+ */
 function Frame({
   note,
   status,
+  onTitle,
   children,
 }: {
   note?: Note;
   status?: ReactNode;
+  onTitle?: (title: string) => void;
   children: ReactNode;
 }) {
   const insets = useSafeAreaInsets();
@@ -175,14 +187,34 @@ function Frame({
                   color: theme.accent,
                 }}
               >
-                {template?.name ?? "Note"}
+                {onTitle
+                  ? (folders[note.folderId]?.name ?? "Note")
+                  : (template?.name ?? "Note")}
               </Caption>
-              <Text
-                numberOfLines={1}
-                style={{ fontFamily: fonts.sansSemiBold, fontSize: 15 }}
-              >
-                {folders[note.folderId]?.name ?? ""}
-              </Text>
+              {onTitle ? (
+                <TextInput
+                  // Keyed by the title so a rename from elsewhere shows up here.
+                  key={note.title}
+                  defaultValue={note.title}
+                  placeholder="Untitled"
+                  placeholderTextColor={theme.mutedForeground}
+                  selectionColor={theme.accent}
+                  maxLength={200}
+                  returnKeyType="done"
+                  accessibilityLabel="Note title"
+                  onEndEditing={(event) =>
+                    onTitle(event.nativeEvent.text.trim())
+                  }
+                  style={[styles.title, { color: theme.foreground }]}
+                />
+              ) : (
+                <Text
+                  numberOfLines={1}
+                  style={{ fontFamily: fonts.sansSemiBold, fontSize: 15 }}
+                >
+                  {folders[note.folderId]?.name ?? ""}
+                </Text>
+              )}
             </>
           )}
         </View>
@@ -306,7 +338,7 @@ function RichText({ note }: { note: Note }) {
     failing.current = value === "error";
   }, []);
   const onTitle = useCallback(
-    async (title: string) => {
+    (title: string) => {
       if (title !== note.title)
         actions.updateNote(note.id, { title }).catch(showError);
     },
@@ -314,7 +346,11 @@ function RichText({ note }: { note: Note }) {
   );
 
   return (
-    <Frame note={note} status={<StatusPill status={status} />}>
+    <Frame
+      note={note}
+      status={<StatusPill status={status} />}
+      onTitle={onTitle}
+    >
       {
         // The page shrinks to the space above the keyboard, so the caret stays in view and the toolbar sits on the keyboard.
         <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
@@ -325,13 +361,11 @@ function RichText({ note }: { note: Note }) {
             saved={saved}
             canSync={online && !!remoteId}
             persist={persist}
-            title={note.title}
             colors={{ ...theme, dark }}
             pull={pull}
             push={push}
             project={project}
             onStatus={onStatus}
-            onTitle={onTitle}
             onActive={onActive}
             dom={{
               style: { flex: 1, backgroundColor: theme.card },
@@ -375,4 +409,5 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
   },
   pillDot: { width: 6, height: 6, borderRadius: 3 },
+  title: { fontFamily: fonts.sansSemiBold, fontSize: 15, padding: 0 },
 });

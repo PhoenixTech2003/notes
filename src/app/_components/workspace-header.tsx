@@ -8,6 +8,7 @@ import {
   BreadcrumbPage,
   BreadcrumbSeparator,
 } from "@/components/ui/breadcrumb";
+import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
 import { SidebarTrigger } from "@/components/ui/sidebar";
 import type { Folder } from "./workspace-provider";
@@ -28,17 +29,20 @@ export function WorkspaceHeaderBar({ children }: { children?: ReactNode }) {
 
 /**
  * `trail` holds the folders above the current page, outermost first; `parents`
- * holds other pages above it, such as Templates above a template.
+ * holds other pages above it, such as Templates above a template. With
+ * `onCurrentChange`, the last crumb is a field that names the page.
  */
 export function WorkspaceHeader({
   trail,
   parents = [],
   current,
+  onCurrentChange,
   children,
 }: {
   trail: Folder[];
   parents?: { label: string; href: string }[];
   current?: string;
+  onCurrentChange?: (value: string) => void;
   children?: ReactNode;
 }) {
   const crumbs = [
@@ -70,7 +74,22 @@ export function WorkspaceHeader({
             </Fragment>
           ))}
           <BreadcrumbItem className="min-w-0">
-            <BreadcrumbPage className="truncate">{last}</BreadcrumbPage>
+            {onCurrentChange ? (
+              <Input
+                value={current}
+                maxLength={200}
+                placeholder="Untitled"
+                aria-label="Note title"
+                spellCheck={false}
+                onChange={(event) => onCurrentChange(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") event.currentTarget.blur();
+                }}
+                className="h-7 max-w-full min-w-24 border-transparent px-1.5 font-normal text-foreground shadow-none [field-sizing:content] hover:border-input dark:bg-transparent"
+              />
+            ) : (
+              <BreadcrumbPage className="truncate">{last}</BreadcrumbPage>
+            )}
           </BreadcrumbItem>
         </BreadcrumbList>
       </Breadcrumb>

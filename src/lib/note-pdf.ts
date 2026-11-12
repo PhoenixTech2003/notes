@@ -260,10 +260,8 @@ export async function renderNotePdf(title: string, content: JSONContent) {
     }
   }
 
-  const titleStyle: Base = { family: "serif", size: 24, bold: true };
+  // The title names the file and the PDF; only the note's own headings show on the page.
   const sheet: Box = { x: MARGIN, width: WIDTH - 2 * MARGIN, decorate: [] };
-  flow(layout(tokens([{ type: "text", text: title || "Untitled" }], titleStyle), sheet.width, titleStyle.size, 1.25), sheet);
-  gap(sheet, 16);
   blocks(content.content, sheet);
   return pdf.save();
 }

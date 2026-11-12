@@ -61,7 +61,6 @@ import dynamic from "next/dynamic";
 import {
   Fragment,
   useEffect,
-  useLayoutEffect,
   useRef,
   useState,
   type ReactNode,
@@ -73,7 +72,6 @@ import {
   NativeSelectOption,
 } from "@/components/ui/native-select";
 import { Spinner } from "@/components/ui/spinner";
-import { Textarea } from "@/components/ui/textarea";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -138,16 +136,15 @@ type Notice = { text: string; pending?: boolean } | null;
 type NoteEditorProps = {
   /** Convex ID of the note; empty until the note has synced. */
   remoteNoteId: string;
+  /** Names exported files; it is edited in the page header, not the sheet. */
   title: string;
   documentHandle: DocHandle<NoteDocument>;
-  onTitleChange: (title: string) => void;
 };
 
 export function NoteEditor({
   remoteNoteId,
   title,
   documentHandle,
-  onTitleChange,
 }: NoteEditorProps) {
   const uploadImage = useAction(api.note.actions.uploadImage);
   const storeImage = async (file: File) => {
@@ -256,7 +253,6 @@ export function NoteEditor({
         notice={notice}
         setNotice={setNotice}
         title={title}
-        onTitleChange={onTitleChange}
       />
     </ImageUploadContext>
   );
@@ -269,7 +265,6 @@ function EditorSurface({
   notice,
   setNotice,
   title,
-  onTitleChange,
 }: {
   editor: Editor;
   rail: Rail;
@@ -277,7 +272,6 @@ function EditorSurface({
   notice: Notice;
   setNotice: (notice: Notice) => void;
   title: string;
-  onTitleChange: (title: string) => void;
 }) {
   const addImages = use(ImageUploadContext)!;
   const [moreToolsOpen, setMoreToolsOpen] = useState(false);
@@ -287,21 +281,6 @@ function EditorSurface({
   );
   const [draggingFiles, setDraggingFiles] = useState(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
-  const titleRef = useRef<HTMLTextAreaElement>(null);
-
-  // Grow the title to fit its text so it never scrolls, including when the sheet resizes.
-  useLayoutEffect(() => {
-    const el = titleRef.current;
-    if (!el) return;
-    const fit = () => {
-      el.style.height = "auto";
-      el.style.height = `${el.scrollHeight}px`;
-    };
-    fit();
-    const observer = new ResizeObserver(fit);
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [title]);
 
   const openSearch = () => {
     setSearchOpen(true);
@@ -449,9 +428,7 @@ function EditorSurface({
   };
 
   const exportMarkdown = () => {
-    const body = editor.getMarkdown();
-    const markdown = title ? `# ${title}\n\n${body}` : body;
-    downloadFile(markdown, `${title || "Untitled"}.md`, "text/markdown");
+    downloadFile(editor.getMarkdown(), `${title || "Untitled"}.md`, "text/markdown");
   };
 
   return (
@@ -910,23 +887,6 @@ function EditorSurface({
             }}
           >
             <div className="note-sheet">
-              <Textarea
-                ref={titleRef}
-                value={title}
-                maxLength={200}
-                onChange={(event) => onTitleChange(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter") {
-                    event.preventDefault();
-                    editor.commands.focus("start");
-                  }
-                }}
-                placeholder="Untitled"
-                aria-label="Note title"
-                spellCheck={false}
-                rows={1}
-                className="min-h-0 resize-none overflow-hidden rounded-none border-0 bg-transparent p-0 font-serif text-3xl leading-tight font-semibold tracking-tight shadow-none placeholder:text-muted-foreground/60 focus-visible:ring-0 md:text-4xl dark:bg-transparent"
-              />
               <EditorContextMenu
                 editor={editor}
                 onEditLink={() => {
