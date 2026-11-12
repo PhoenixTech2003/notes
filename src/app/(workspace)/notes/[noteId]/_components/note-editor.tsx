@@ -28,6 +28,7 @@ import {
   CodeIcon,
   DownloadIcon,
   FileDownIcon,
+  FileSearchIcon,
   FileTextIcon,
   Heading2Icon,
   HighlighterIcon,
@@ -104,6 +105,7 @@ import {
 import { headingFold } from "./heading-fold";
 import { NoteEditorSkeleton } from "./note-skeleton";
 import { NoteOutline } from "./note-outline";
+import { NotePdfPreview } from "./note-pdf-preview";
 import { SearchAndReplacePanel } from "./search-and-replace-panel";
 
 // The emoji list is large, so it only loads once the picker is opened.
@@ -128,6 +130,8 @@ const IMAGE_TYPES = [
 
 /** Whether the outline sidebar is shown, remembered on this device. */
 const OUTLINE_KEY = "note-outline";
+/** Whether the PDF preview is shown, remembered on this device. */
+const PREVIEW_KEY = "note-pdf-preview";
 
 type Rail = "colour" | "link" | "image" | "video" | "emoji" | null;
 
@@ -280,6 +284,9 @@ function EditorSurface({
   const [outlineOpen, setOutlineOpen] = useState(
     () => localStorage.getItem(OUTLINE_KEY) === "open",
   );
+  const [previewOpen, setPreviewOpen] = useState(
+    () => localStorage.getItem(PREVIEW_KEY) === "open",
+  );
   const [draggingFiles, setDraggingFiles] = useState(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
 
@@ -292,6 +299,11 @@ function EditorSurface({
   const toggleOutline = (open: boolean) => {
     setOutlineOpen(open);
     localStorage.setItem(OUTLINE_KEY, open ? "open" : "closed");
+  };
+
+  const togglePreview = (open: boolean) => {
+    setPreviewOpen(open);
+    localStorage.setItem(PREVIEW_KEY, open ? "open" : "closed");
   };
 
   const closeSearch = () => {
@@ -596,6 +608,13 @@ function EditorSurface({
               onClick={() => toggleOutline(!outlineOpen)}
             >
               <ListTreeIcon />
+            </ToolButton>
+            <ToolButton
+              label="PDF preview"
+              active={previewOpen}
+              onClick={() => togglePreview(!previewOpen)}
+            >
+              <FileSearchIcon />
             </ToolButton>
             <ToolButton
               label="Find and replace"
@@ -912,6 +931,14 @@ function EditorSurface({
           <NoteOutline
             editor={editor}
             onClose={() => toggleOutline(false)}
+            className="absolute inset-y-0 right-0 z-30 shadow-lg md:static md:shadow-none"
+          />
+        )}
+        {previewOpen && (
+          <NotePdfPreview
+            editor={editor}
+            title={title}
+            onClose={() => togglePreview(false)}
             className="absolute inset-y-0 right-0 z-30 shadow-lg md:static md:shadow-none"
           />
         )}

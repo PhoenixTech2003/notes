@@ -9,13 +9,9 @@ extraResources:
   - from: resources
     to: resources
 linux:
-  target: [AppImage, deb]
+  target: [AppImage]
   # The package name (@notes/desktop) isn't a valid file name.
   executableName: notes
-deb:
-  artifactName: notes_${version}_${arch}.${ext}
-  category: Office
-  icon: resources/icon.png
 mac:
   target: dmg
   icon: resources/icon.png
