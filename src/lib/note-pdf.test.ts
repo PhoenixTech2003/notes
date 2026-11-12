@@ -83,3 +83,32 @@ test("falls back to the built-in fonts when Noto cannot be fetched", async () =>
   expect(fontNames(pdf)).toContain("Times-Bold");
   expect(fontNames(pdf).some((name) => name.startsWith("Noto"))).toBe(false);
 });
+
+/** Each page's text, in order. */
+async function pageTexts(bytes: Uint8Array) {
+  const { getDocument } = await import("pdfjs-dist/legacy/build/pdf.mjs");
+  const doc = await getDocument({ data: bytes.slice() }).promise;
+  return Promise.all(Array.from({ length: doc.numPages }, async (_, index) => {
+    const content = await (await doc.getPage(index + 1)).getTextContent();
+    return content.items.map((item) => ("str" in item ? item.str : "")).join(" ");
+  }));
+}
+
+test("page breaks start a new page, but never a blank one", async () => {
+  await stubFetch();
+  const pageBreak = { type: "pageBreak" };
+  const content = [pageBreak, paragraph(text("Letter")), pageBreak, pageBreak, paragraph(text("Receipts")), pageBreak, paragraph()];
+  const pages = await pageTexts(await renderNotePdf("", { type: "doc", content }));
+  expect(pages).toEqual(["Letter", "Receipts"]);
+});
+
+test("a heading moves to the next page rather than end one", async () => {
+  await stubFetch();
+  // Fill the page until a heading would only just fit at the bottom.
+  for (let count = 30; count < 60; count++) {
+    const filler = Array.from({ length: count }, () => paragraph(text("Line")));
+    const content = [...filler, { type: "heading", attrs: { level: 2 }, content: [text("Heading")] }, paragraph(text("Body"))];
+    const pages = await pageTexts(await renderNotePdf("", { type: "doc", content }));
+    expect(pages.findIndex((page) => page.includes("Heading"))).toBe(pages.findIndex((page) => page.includes("Body")));
+  }
+});

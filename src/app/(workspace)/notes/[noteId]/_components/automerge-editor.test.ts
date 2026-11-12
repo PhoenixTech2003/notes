@@ -20,6 +20,7 @@ const examples = [
   { type: "youtube", attrs: { src: "https://www.youtube.com/watch?v=abc", width: 640, height: 360 } },
   { type: "paragraph", content: [{ type: "emoji", attrs: { emoji: "😀", label: "smile" } }, { type: "hardBreak" }, text("After")] },
   { type: "horizontalRule" },
+  { type: "pageBreak" },
   { type: "codeBlock", attrs: { language: "typescript" }, content: [text("const x = 1")] },
 ];
 function clean(value: unknown): unknown {

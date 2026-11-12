@@ -278,6 +278,8 @@ const styles = `
   .tiptap blockquote { margin: 0 0 .75em; padding-left: 1em; border-left: 3px solid var(--margin); color: var(--muted-fg); }
   .tiptap a { color: var(--ring); }
   .tiptap hr { border: 0; border-top: 1px solid var(--hairline); margin: 1.6em 0; }
+  .tiptap .page-break { display: flex; align-items: center; gap: .75em; margin: 1.6em 0; color: var(--muted-fg); font-size: .72em; letter-spacing: .04em; text-transform: uppercase; user-select: none; }
+  .tiptap .page-break::before, .tiptap .page-break::after { content: ""; flex: 1; border-top: 1px dashed var(--hairline); }
   .tiptap pre { background: var(--muted); border-radius: 12px; padding: .8em 1em; overflow-x: auto; font: 14px/1.55 ui-monospace, monospace; }
   .tiptap code { font-family: ui-monospace, monospace; font-size: .88em; background: var(--muted); border-radius: 4px; padding: .1em .3em; }
   .tiptap pre code { background: none; padding: 0; }

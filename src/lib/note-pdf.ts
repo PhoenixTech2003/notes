@@ -147,17 +147,25 @@ export async function renderNotePdf(title: string, content: JSONContent) {
   function blocks(nodes: JSONContent[] = [], box: Box, spacing = 7) {
     nodes.forEach((node, index) => {
       if (index) gap(box, node.type === "heading" ? 14 : spacing);
-      block(node, box);
+      block(node, box, index < nodes.length - 1);
     });
   }
 
-  function block(node: JSONContent, box: Box) {
+  function block(node: JSONContent, box: Box, followed = false) {
     const align = node.attrs?.textAlign as string | undefined;
     switch (node.type) {
       case "paragraph":
         return paragraph(node.content, BODY, box, align);
-      case "heading":
-        return paragraph(node.content, HEADINGS[Number(node.attrs?.level)] ?? HEADINGS[2], box, align);
+      case "heading": {
+        const base = HEADINGS[Number(node.attrs?.level)] ?? HEADINGS[2];
+        const lines = layout(tokens(node.content, base), box.width, base.size, 1.3);
+        // Keep a heading on the same page as the first line after it.
+        if (followed) ensure(lines.reduce((sum, line) => sum + line.height, 7 + BODY.size * 1.5));
+        return flow(lines, box, align);
+      }
+      case "pageBreak":
+        if (followed && !atTop()) newPage();
+        return;
       case "blockquote":
         return blocks(node.content, {
           x: box.x + 14,
@@ -262,7 +270,10 @@ export async function renderNotePdf(title: string, content: JSONContent) {
 
   // The title names the file and the PDF; only the note's own headings show on the page.
   const sheet: Box = { x: MARGIN, width: WIDTH - 2 * MARGIN, decorate: [] };
-  blocks(content.content, sheet);
+  // The editor keeps an empty line at the end, which must not fill a page of its own after a page break.
+  const body = [...(content.content ?? [])];
+  while (body.length && body[body.length - 1].type === "paragraph" && !body[body.length - 1].content?.length) body.pop();
+  blocks(body, sheet);
   return pdf.save();
 }
 

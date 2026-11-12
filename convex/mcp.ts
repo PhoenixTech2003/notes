@@ -253,6 +253,7 @@ export const mcp: McpServer = new McpServer(components.mcp, {
       description:
         "Replace a rich-text note's body with `html`, as read_note returns it: paragraphs, h2–h6 headings, lists, task lists " +
         "(<ul data-type=\"taskList\">), tables, code blocks, links, bold/italic/underline/strike, highlights and coloured text. " +
+        "<div data-type=\"page-break\"></div> starts a new page when the note is exported as a PDF or printed. " +
         "It is saved as edits to what differs, like typing in the app. To change part of a note, read it first, " +
         "edit the HTML and send the whole body back; anything left out is deleted.",
       args: { noteId: v.string(), html: v.string() },

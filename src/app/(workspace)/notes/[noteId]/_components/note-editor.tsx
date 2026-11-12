@@ -43,6 +43,7 @@ import {
   Redo2Icon,
   RemoveFormattingIcon,
   SlidersHorizontalIcon,
+  ScissorsLineDashedIcon,
   SmilePlusIcon,
   SpellCheckIcon,
   SquareCodeIcon,
@@ -787,6 +788,13 @@ function EditorSurface({
               onClick={() => editor.chain().focus().setHorizontalRule().run()}
             >
               <MinusIcon />
+            </ToolButton>
+            <ToolButton
+              label="Page break"
+              disabled={!state.canInsertRule}
+              onClick={() => editor.chain().focus().insertContent({ type: "pageBreak" }).run()}
+            >
+              <ScissorsLineDashedIcon />
             </ToolButton>
           </div>
         )}

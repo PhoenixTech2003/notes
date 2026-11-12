@@ -365,6 +365,37 @@
   margin: 2rem 0;
 }
 
+.tiptap .page-break {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 2rem 0;
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  user-select: none;
+  break-after: page;
+}
+
+.tiptap .page-break::before,
+.tiptap .page-break::after {
+  content: "";
+  flex: 1;
+  border-top: 1px dashed var(--border);
+}
+
+.tiptap .page-break.ProseMirror-selectednode {
+  color: var(--foreground);
+}
+
+@media print {
+  .tiptap .page-break {
+    visibility: hidden;
+    margin: 0;
+  }
+}
+
 /* The block the cursor is in gets a mark on the margin line. */
 .tiptap .has-focus {
   position: relative;
