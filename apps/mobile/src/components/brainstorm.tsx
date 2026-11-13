@@ -205,7 +205,8 @@ const styles = StyleSheet.create({
   title: { fontFamily: fonts.sansMedium, fontSize: 16, lineHeight: 22, padding: 0 },
   done: { textDecorationLine: "line-through" },
   composer: { paddingHorizontal: 16, paddingTop: 12, borderTopWidth: StyleSheet.hairlineWidth },
-  composerField: { flexDirection: "row", alignItems: "center", gap: 8, borderRadius: 20, borderWidth: 1, paddingLeft: 16, paddingRight: 6, minHeight: 56 },
-  composerInput: { flex: 1, fontFamily: fonts.sans, fontSize: 16, paddingVertical: 0, includeFontPadding: false },
+  composerField: { flexDirection: "row", alignItems: "center", gap: 8, borderRadius: 20, borderWidth: 1, paddingRight: 6, minHeight: 56 },
+  // Fills the whole field so a tap anywhere left of the button focuses it.
+  composerInput: { flex: 1, alignSelf: "stretch", paddingLeft: 16, fontFamily: fonts.sans, fontSize: 16, paddingVertical: 0, includeFontPadding: false, textAlignVertical: "center" },
   composerButton: { width: 40, height: 40, borderRadius: 14, alignItems: "center", justifyContent: "center" },
 });
