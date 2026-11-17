@@ -1,10 +1,11 @@
 import { ConvexError, v, type Infer } from "convex/values";
 import { internalMutation, type MutationCtx } from "../_generated/server";
 import {
-  diagram, ELEMENT, FILE, MAX_KEYS, MERMAID, MERMAID_ERROR, TEXT, readElements, sceneText,
+  diagram, ELEMENT, FILE, MERMAID, MERMAID_ERROR, TEXT, readElements, sceneText,
   type SceneElement,
 } from "../../src/lib/templates/diagram";
 import { liveNote, writeValues } from "./agent_edits";
+import { readDiagram } from "./diagram_store";
 
 /**
  * What the MCP diagram tools read and draw. Shapes are written as complete
@@ -283,14 +284,12 @@ function openScene(values: Record<string, string>) {
 async function openDiagram(ctx: MutationCtx, ownerId: string, noteId: string) {
   const note = await liveNote(ctx, ownerId, noteId);
   if (note.templateKey !== diagram.key) throw new ConvexError("That note isn't a diagram");
-  const values = note.templateValues ?? {};
+  // Keys left in the note's values from before diagrams had their own rows count until they are rewritten.
+  const values = { ...note.templateValues, ...(await readDiagram(ctx, note._id)) };
   return { note, values, scene: openScene(values) };
 }
-async function save(ctx: MutationCtx, note: Awaited<ReturnType<typeof liveNote>>, values: Record<string, string>, patch: Record<string, string>) {
-  const keys = Object.keys({ ...values, ...patch }).filter(key => patch[key] !== "").length;
-  if (keys > MAX_KEYS) throw new ConvexError("This diagram is full. Delete some elements, or continue in a new diagram.");
-  await writeValues(ctx, note, patch);
-}
+/** Diagram keys go to their own rows on the way through; `text` stays on the note. */
+const save = (ctx: MutationCtx, note: Awaited<ReturnType<typeof liveNote>>, patch: Record<string, string>) => writeValues(ctx, note, patch);
 
 export const draw = internalMutation({
   args: {
@@ -310,7 +309,7 @@ export const draw = internalMutation({
     for (const linear of [false, true])
       for (const shape of elements)
         if ((shape.type === "arrow" || shape.type === "line") === linear) ids.set(shape, scene.add(shape));
-    await save(ctx, note, values, {
+    await save(ctx, note, {
       ...Object.fromEntries(stale.map(key => [key, ""])),
       ...scene.values(),
       // Keys sort by time, so devices draw several pieces of code in the order they were sent.
@@ -324,9 +323,9 @@ export const change = internalMutation({
   args: { ownerId: v.string(), noteId: v.string(), elements: v.array(shapeChangeValidator) },
   returns: v.null(),
   handler: async (ctx, { ownerId, noteId, elements }) => {
-    const { note, values, scene } = await openDiagram(ctx, ownerId, noteId);
+    const { note, scene } = await openDiagram(ctx, ownerId, noteId);
     for (const element of elements) scene.change(element);
-    await save(ctx, note, values, scene.values());
+    await save(ctx, note, scene.values());
     return null;
   },
 });
@@ -335,9 +334,9 @@ export const erase = internalMutation({
   args: { ownerId: v.string(), noteId: v.string(), ids: v.array(v.string()) },
   returns: v.null(),
   handler: async (ctx, { ownerId, noteId, ids }) => {
-    const { note, values, scene } = await openDiagram(ctx, ownerId, noteId);
+    const { note, scene } = await openDiagram(ctx, ownerId, noteId);
     for (const id of ids) scene.remove(id);
-    await save(ctx, note, values, scene.values());
+    await save(ctx, note, scene.values());
     return null;
   },
 });

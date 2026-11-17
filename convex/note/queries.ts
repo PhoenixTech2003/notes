@@ -31,6 +31,18 @@ export const image = query({
   },
 });
 
+/** The newest change to a diagram's rows; devices pull `global.queries.diagramChanges` when it moves. */
+export const diagramHead = query({
+  args: { noteId: v.id("notes") },
+  returns: v.number(),
+  handler: async (ctx, { noteId }) => {
+    await ownedNote(ctx, await owner(ctx), noteId);
+    const last = await ctx.db.query("diagramValues")
+      .withIndex("by_noteId_and_updatedAt", q => q.eq("noteId", noteId)).order("desc").first();
+    return last?.updatedAt ?? 0;
+  },
+});
+
 // Editor history has its own transport; metadata replicas never write it.
 export const contentHead = query({
   args: { noteId: v.id("notes") },

@@ -4,20 +4,17 @@ import {
 import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
 import type { BinaryFileData, BinaryFiles, ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import {
-  ELEMENT, FILE, MAX_CHARS, MAX_KEYS, MERMAID, MERMAID_ERROR, TEXT, readElements, readMermaid, sceneText, type SceneElement,
+  ELEMENT, FILE, MAX_VALUE_CHARS, MERMAID, MERMAID_ERROR, TEXT, readElements, readMermaid, sceneText, storedFiles, type SceneElement, type StoredFile,
 } from "@/lib/templates/diagram";
 
 type Values = Record<string, string>;
 const SAVE_DELAY_MS = 500;
 const NEVER = { captureUpdate: CaptureUpdateAction.NEVER } as const;
 
-/** The images a diagram shows, as Excalidraw loads them. */
+/** The images stored inline, as Excalidraw loads them; uploaded ones are downloaded. */
 export function readFiles(values: Values): BinaryFiles {
   const files: BinaryFiles = {};
-  for (const [key, json] of Object.entries(values)) {
-    if (!key.startsWith(FILE)) continue;
-    try { files[key.slice(FILE.length)] = JSON.parse(json) as BinaryFileData; } catch {}
-  }
+  for (const file of storedFiles(values)) if (file.dataURL) files[file.id] = file as BinaryFileData;
   return files;
 }
 /** Elements bottom to top by their fractional index; ones without a place yet stay on top, in the order given. */
@@ -34,11 +31,15 @@ const centre = (element: ExcalidrawElement) => {
  * (another device, or an AI agent) are drawn in. An element edited here since
  * it was last saved keeps this device's version.
  */
-export function createDiagramSync({ read, write, report }: {
+export function createDiagramSync({ read, write, report, upload, download }: {
   read: () => Values;
   write: (patch: Values) => void;
   /** Why the diagram cannot be saved, or "" once it can. */
   report: (problem: string) => void;
+  /** Uploads an image and returns its attachment id, or null when it has to stay inline for now. */
+  upload?: (file: BinaryFileData) => Promise<string | null>;
+  /** An uploaded image as a data URL, which is what Excalidraw draws. */
+  download?: (attachmentId: string) => Promise<string>;
 }) {
   /** Every element and file key as this device last read or wrote it. */
   const known = new Map<string, string>();
@@ -50,6 +51,8 @@ export function createDiagramSync({ read, write, report }: {
    */
   const synced = new Map<string, number>();
   const drawing = new Set<string>();
+  const uploading = new Set<string>();
+  const downloaded = new Set<string>();
   let api: ExcalidrawImperativeAPI | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let measuring = false;
@@ -87,27 +90,67 @@ export function createDiagramSync({ read, write, report }: {
         set(key, JSON.stringify(element));
         saved.push(element);
       }
-      const file = element.type === "image" && element.fileId ? files[element.fileId] : undefined;
+      if (element.type !== "image" || !element.fileId) continue;
+      // Kept while still downloading, or when it could not be, as long as an element shows it.
+      const fileKey = `${FILE}${element.fileId}`;
+      kept.add(fileKey);
+      const file = files[element.fileId];
       if (!file) continue;
-      const { id, mimeType, dataURL, created } = file;
-      set(`${FILE}${id}`, JSON.stringify({ id, mimeType, dataURL, created }));
-      kept.add(`${FILE}${id}`);
+      const stored = known.get(fileKey);
+      // Kept inline until it is uploaded, so an image added offline is saved too.
+      if (!stored) {
+        const { id, mimeType, dataURL, created } = file;
+        const inline = JSON.stringify({ id, mimeType, dataURL, created });
+        if (inline.length <= MAX_VALUE_CHARS) set(fileKey, inline);
+      }
+      if (!stored || (JSON.parse(stored) as StoredFile).dataURL) void uploadFile(file);
     }
     // Deleted here, or dropped when a file was opened over the canvas.
     for (const key of known.keys()) if (!kept.has(key)) set(key, "");
     const text = sceneText(live as unknown as SceneElement[]);
     if ((read()[TEXT] ?? "") !== text) patch[TEXT] = text;
     if (!Object.keys(patch).length) return;
-    let size = 0;
-    for (const [key, value] of next) size += key.length + value.length;
-    if (next.size > MAX_KEYS || size > MAX_CHARS)
-      return report("This diagram is too large to save. Remove some elements or images, or continue in a new diagram.");
+    if (Object.values(patch).some((value) => value.length > MAX_VALUE_CHARS))
+      return report("A drawing in this diagram is too large to save. Split it into smaller pieces.");
     report("");
     known.clear();
     for (const [key, value] of next) known.set(key, value);
     for (const element of saved) synced.set(element.id, element.versionNonce);
     for (const id of [...synced.keys()]) if (!known.has(`${ELEMENT}${id}`)) synced.delete(id);
     write(patch);
+  }
+  /** Swaps an inline image for an uploaded one, which keeps the diagram's rows small. */
+  async function uploadFile(file: BinaryFileData) {
+    if (!upload || uploading.has(file.id)) return;
+    uploading.add(file.id);
+    const key = `${FILE}${file.id}`;
+    try {
+      const attachmentId = await upload(file);
+      if (!attachmentId) {
+        if (!known.has(key)) report("Large images are saved once you're online.");
+        return;
+      }
+      // Removed while it uploaded.
+      if (!known.has(key) && !api?.getSceneElements().some((element) => element.type === "image" && element.fileId === file.id)) return;
+      const value = JSON.stringify({ id: file.id, mimeType: file.mimeType, created: file.created, attachmentId } satisfies StoredFile);
+      known.set(key, value);
+      downloaded.add(file.id);
+      write({ [key]: value });
+      report("");
+    } catch {
+      // Stays inline; a later save tries again.
+    } finally {
+      uploading.delete(file.id);
+    }
+  }
+  /** Draws an uploaded image once it has downloaded. */
+  function fetchFile(file: StoredFile) {
+    if (!file.attachmentId || !download || downloaded.has(file.id)) return;
+    downloaded.add(file.id);
+    download(file.attachmentId).then(
+      (dataURL) => { if (!closed) api?.addFiles([{ id: file.id, mimeType: file.mimeType, created: file.created, dataURL } as BinaryFileData]); },
+      () => downloaded.delete(file.id),
+    );
   }
   const saveSoon = () => {
     clearTimeout(timer);
@@ -192,6 +235,7 @@ export function createDiagramSync({ read, write, report }: {
       if (key.startsWith(FILE)) {
         known.set(key, value);
         api.addFiles(Object.values(readFiles({ [key]: value })));
+        for (const file of storedFiles({ [key]: value })) fetchFile(file);
       } else if (key.startsWith(ELEMENT) && !unsaved(key)) {
         try {
           const element = JSON.parse(value) as ExcalidrawElement;
@@ -227,6 +271,7 @@ export function createDiagramSync({ read, write, report }: {
     },
     attach(next: ExcalidrawImperativeAPI) {
       api = next;
+      for (const file of storedFiles(initial)) fetchFile(file);
       void measure();
       // Anything that arrived while the canvas was loading, and Mermaid code waiting to be drawn.
       receive(read());

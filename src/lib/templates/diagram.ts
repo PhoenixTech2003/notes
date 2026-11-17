@@ -11,12 +11,13 @@ export const diagram: DiagramTemplate = {
 };
 
 /**
- * A diagram lives in its note's template values, one key per element, so
- * devices editing different shapes both keep their changes:
- * `el:<id>` an Excalidraw element as JSON, `file:<id>` an image it shows,
+ * A diagram is a set of keys, one per element, so devices editing different
+ * shapes both keep their changes: `el:<id>` an Excalidraw element as JSON,
+ * `file:<id>` an image it shows (uploaded, or inline until it can be),
  * `mermaid:<id>` Mermaid code an agent sent, drawn by the next device that
- * opens the diagram, `error:<id>` why such code could not be drawn, and
- * `text` the diagram's words, which is what search and excerpts read.
+ * opens the diagram, and `error:<id>` why such code could not be drawn. Each
+ * key is its own `diagramValues` row. `text`, the diagram's words, stays in
+ * the note's template values, which is what search and excerpts read.
  */
 export const ELEMENT = "el:";
 export const FILE = "file:";
@@ -24,9 +25,11 @@ export const MERMAID = "mermaid:";
 export const MERMAID_ERROR = "error:";
 export const TEXT = "text";
 
-/** Template values hold at most 1024 keys and 600 KB; these leave some room. */
-export const MAX_KEYS = 1000;
-export const MAX_CHARS = 500_000;
+/** Each key is its own document, which Convex caps at 1 MB; this leaves some room. */
+export const MAX_VALUE_CHARS = 900_000;
+
+/** An image a diagram shows: `attachmentId` once uploaded, `dataURL` while only inline. */
+export type StoredFile = { id: string; mimeType: string; created: number; attachmentId?: string; dataURL?: string };
 
 /** The parts of an Excalidraw element this module and the agent tools read. */
 export type SceneElement = {
@@ -54,6 +57,12 @@ export function readElements(values: Record<string, string>): SceneElement[] {
   const place = (element: SceneElement) => element.index ?? "￿";
   return elements.sort((a, b) => (place(a) < place(b) ? -1 : place(a) > place(b) ? 1 : a.id < b.id ? -1 : 1));
 }
+
+/** The images a diagram stores, uploaded or inline. */
+export const storedFiles = (values: Record<string, string>): StoredFile[] =>
+  entries(values, FILE).flatMap(([, json]) => {
+    try { return [JSON.parse(json) as StoredFile]; } catch { return []; }
+  });
 
 export const readMermaid = (values: Record<string, string>) =>
   entries(values, MERMAID).map(([id, code]) => ({ id, code })).sort((a, b) => (a.id < b.id ? -1 : 1));

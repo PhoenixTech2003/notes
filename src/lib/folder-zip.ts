@@ -5,7 +5,8 @@ import type { Id } from "../../convex/_generated/dataModel";
 import { hostExcalidrawFonts } from "@/lib/excalidraw-assets";
 import { getTemplate, type PdfTemplate } from "@/lib/templates";
 import { readTasks } from "@/lib/templates/brainstorming";
-import { FILE, readElements } from "@/lib/templates/diagram";
+import { readElements, storedFiles } from "@/lib/templates/diagram";
+import { fetchDiagram } from "@/lib/diagram-files";
 import { toPdfTemplate, uploadedTemplateId } from "@/lib/templates/uploaded";
 import type { Note, Workspace } from "@/state/workspace";
 
@@ -46,7 +47,7 @@ async function diagramSvg(values: Record<string, string>) {
   const { exportToSvg, restoreElements } = await import("@excalidraw/excalidraw");
   type Scene = Parameters<typeof exportToSvg>[0];
   const files: NonNullable<Scene["files"]> = {};
-  for (const [key, json] of Object.entries(values)) if (key.startsWith(FILE)) files[key.slice(FILE.length)] = JSON.parse(json);
+  for (const file of storedFiles(values)) if (file.dataURL) files[file.id] = file as NonNullable<Scene["files"]>[string];
   const svg = await exportToSvg({
     elements: restoreElements(readElements(values) as unknown as Parameters<typeof restoreElements>[0], null),
     appState: { exportBackground: true, exportEmbedScene: true },
@@ -101,7 +102,10 @@ export async function zipFolder(client: ConvexReactClient, store: Workspace, fol
           const content = generateJSON(bodies.get(note.remoteId) ?? note.content, editorExtensions);
           addFile(directory, title, ".pdf", await renderNotePdf(title, content));
         } else if (kind === "tasks") addFile(directory, title, ".md", strToU8(tasksMarkdown(note)));
-        else if (kind === "diagram") addFile(directory, title, ".svg", strToU8(await diagramSvg(note.templateValues)));
+        else if (kind === "diagram") {
+          const values = note.remoteId ? await fetchDiagram(client, note.remoteId as Id<"notes">, note.templateValues) : note.templateValues;
+          addFile(directory, title, ".svg", strToU8(await diagramSvg(values)));
+        }
         else {
           const template = await formTemplate(note.templateKey);
           if (!template) throw new Error("Its template has been deleted");

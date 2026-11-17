@@ -31,6 +31,13 @@ export default defineSchema({
   }).index("by_noteId_and_hash", ["noteId", "hash"])
     .index("by_noteId_and_sequence", ["noteId", "sequence"]),
   uploadedTemplates: defineTable(uploadedTemplateFields).index("by_ownerId", ["ownerId"]),
+  // A diagram's elements, images and pending Mermaid code, one row per key so
+  // a diagram has no entry limit. Deleted keys keep an empty value, so devices
+  // pulling changes learn of the deletion.
+  diagramValues: defineTable({
+    ownerId: v.string(), noteId: v.id("notes"), key: v.string(), value: v.string(), updatedAt: v.number(),
+  }).index("by_noteId_and_key", ["noteId", "key"])
+    .index("by_noteId_and_updatedAt", ["noteId", "updatedAt"]),
   attachments: defineTable({
     noteId: v.id("notes"),
     storageId: v.id("_storage"),

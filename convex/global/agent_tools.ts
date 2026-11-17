@@ -7,6 +7,7 @@ import { BRAINSTORMING, brainstormNotes, brainstormTasks, readLink } from "./tod
 import { pdfTemplates, templates } from "../../src/lib/templates";
 import { diagram, readElements, readMermaid, readMermaidErrors, type SceneElement } from "../../src/lib/templates/diagram";
 import { uploadedTemplateId, uploadedTemplateKey } from "../../src/lib/templates/uploaded";
+import { readDiagram } from "./diagram_store";
 
 /**
  * What the MCP tools in `convex/mcp.ts` read, as the owner the agent's
@@ -113,14 +114,18 @@ const diagramElementValidator = v.object({
   id: v.string(), type: v.string(), x: v.number(), y: v.number(), width: v.number(), height: v.number(),
   text: v.optional(v.string()), from: v.optional(v.string()), to: v.optional(v.string()),
 });
+const MAX_READ_ELEMENTS = 8000;
 /** A diagram as an agent reads it: a shape's label is its `text`, and an arrow names what it joins. */
 function describeDiagram(values: Record<string, string>) {
   const all = readElements(values).filter(element => !element.isDeleted);
   const isLabel = (element: SceneElement) => element.type === "text" && !!element.containerId;
   type Binding = { elementId: string } | null;
   const labels = new Map(all.filter(isLabel).map(element => [element.containerId, element.text]));
+  const shapes = all.filter(element => !isLabel(element));
   return {
-    elements: all.filter(element => !isLabel(element)).map(element => {
+    // Convex arrays hold at most 8192 items.
+    ...(shapes.length > MAX_READ_ELEMENTS ? { truncated: true } : {}),
+    elements: shapes.slice(0, MAX_READ_ELEMENTS).map(element => {
       const text = element.type === "text" ? element.text : labels.get(element.id);
       const from = (element.startBinding as Binding)?.elementId, to = (element.endBinding as Binding)?.elementId;
       return {
@@ -141,6 +146,7 @@ export const noteValidator = noteSummaryValidator.omit("excerpt").extend({
   todoList: v.optional(v.string()),
   tasks: v.optional(v.array(taskValidator)),
   elements: v.optional(v.array(diagramElementValidator)),
+  truncated: v.optional(v.boolean()),
   pendingMermaid: v.optional(v.array(v.string())),
   mermaidErrors: v.optional(v.array(v.string())),
 });
@@ -158,7 +164,7 @@ export const readNote = internalQuery({
       const link = readLink(values);
       return { ...head, ...(link ? { todoList: `${link.workspaceTitle} / ${link.listTitle}` } : {}), tasks: brainstormTasks(values) };
     }
-    if (head.kind === "diagram") return { ...head, ...describeDiagram(values) };
+    if (head.kind === "diagram") return { ...head, ...describeDiagram({ ...values, ...(await readDiagram(ctx, note._id)) }) };
     if (head.kind === "form") {
       const fields = await formFields(ctx, ownerId, note.templateKey);
       // Typed answers only, as search has them: no layout settings or signature images.

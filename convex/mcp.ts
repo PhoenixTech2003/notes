@@ -91,7 +91,8 @@ export const mcp: McpServer = new McpServer(components.mcp, {
         "Read one note. A rich-text note returns its body as `html`. A brainstorming note returns its `tasks` (with subtasks, due dates, " +
         "priority, whether each is completed or already sent to To-do) and the To-do list it sends to. " +
         "A form returns its `fields` and `answers`, keyed by field id. A diagram returns its `elements`: shapes with their position, size and the " +
-        "`text` written on them, and arrows with the ids they run `from` and `to`; plus any `pendingMermaid` code not drawn yet and `mermaidErrors`.",
+        "`text` written on them, and arrows with the ids they run `from` and `to`; plus any `pendingMermaid` code not drawn yet and `mermaidErrors`. " +
+        "A diagram of more than 8,000 shapes returns the first 8,000 and `truncated: true`.",
       args: { noteId: v.string() },
       returns: v.object({ note: v.union(v.null(), noteValidator) }),
       annotations: read,

@@ -4,6 +4,7 @@ import { convexTest } from "convex-test";
 import { expect, test } from "vitest";
 import { internal } from "../../../convex/_generated/api";
 import schema from "../../../convex/schema";
+import { readDiagram } from "../../../convex/global/diagram_store";
 import { readElements } from "./diagram";
 
 const modules = import.meta.glob("../../../convex/**/*.ts");
@@ -30,7 +31,7 @@ test("what an agent draws is a scene Excalidraw accepts as it is", async () => {
   // A second call draws above the first, wherever the first one's indices ended.
   await draw(Array.from({ length: 70 }, (_, at) => ({ type: "ellipse", x: at * 200, y: 600 })));
 
-  const values = (await t.run((ctx) => ctx.db.get("notes", noteId)))?.templateValues ?? {};
+  const values = await t.run((ctx) => readDiagram(ctx, noteId));
   const stored = readElements(values);
   const restored = restoreElements(stored as never, null, { repairBindings: true, refreshDimensions: true });
   expect(restored).toHaveLength(77);

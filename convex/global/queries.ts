@@ -8,6 +8,7 @@ import { authComponent } from "../auth";
 import { owner, ownedNote } from "../model";
 import { templateFieldValidator } from "../validators";
 import { syncFolder, syncNote, folderRecord, noteRecord } from "./sync_model";
+import { diagramRow } from "./diagram_store";
 
 export const getCurrentUser = query({
   args: {},
@@ -69,6 +70,22 @@ export const syncNotes = query({
       .withIndex("by_ownerId_and_updatedAt", (q) => q.eq("ownerId", ownerId).gte("updatedAt", since))
       .paginate({ ...paginationOpts, numItems: Math.min(paginationOpts.numItems, 20) });
     return { ...result, page: await Promise.all(result.page.map((row) => noteRecord(ctx, row))) };
+  },
+});
+
+/**
+ * A diagram's rows changed at or after `since`, cleared keys included as "".
+ * With `since: 0`, the whole diagram, for opening it on a new device or exporting it.
+ */
+export const diagramChanges = query({
+  args: { noteId: v.id("notes"), since: v.number(), paginationOpts: paginationOptsValidator },
+  returns: paginationResultValidator(diagramRow),
+  handler: async (ctx, { noteId, since, paginationOpts }) => {
+    await ownedNote(ctx, await owner(ctx), noteId);
+    const result = await ctx.db.query("diagramValues")
+      .withIndex("by_noteId_and_updatedAt", (q) => q.eq("noteId", noteId).gte("updatedAt", since))
+      .paginate({ ...paginationOpts, numItems: Math.min(paginationOpts.numItems, 200), maximumBytesRead: 4_000_000 });
+    return { ...result, page: result.page.map(({ key, value, updatedAt }) => ({ key, value, updatedAt })) };
   },
 });
 

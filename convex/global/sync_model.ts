@@ -3,6 +3,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { internal } from "../_generated/api";
 import { name } from "../model";
+import { isDiagramKey, writeDiagram } from "./diagram_store";
 
 // Public sync IDs are stable across offline creation and server acknowledgement.
 // Convex document IDs remain internal foreign keys. Deleted rows are kept as
@@ -163,7 +164,17 @@ export async function writeNote(ctx: MutationCtx, ownerId: string, patch: Infer<
   const body = await ctx.db.query("noteContents").withIndex("by_noteId", q => q.eq("noteId", row._id)).unique();
   if (!body) throw new ConvexError("Note content not found");
   const stored = row.templateValues ?? {};
-  const templateValues = mergeTemplateValues(stored, patch.templateValues);
+  let valuesPatch = patch.templateValues;
+  if (row.templateKey === "diagram" && valuesPatch) {
+    // Diagram keys have their own rows. Writes from devices that still send
+    // them here land there, and clear any copy left here from before.
+    const keys = Object.keys(valuesPatch).filter(isDiagramKey);
+    if (keys.length) {
+      await writeDiagram(ctx, row, Object.fromEntries(keys.map(key => [key, valuesPatch![key]])));
+      valuesPatch = { ...valuesPatch, ...Object.fromEntries(keys.map(key => [key, ""])) };
+    }
+  }
+  const templateValues = mergeTemplateValues(stored, valuesPatch);
   const valuesChanged = Object.keys(templateValues).length !== Object.keys(stored).length
     || Object.entries(templateValues).some(([key, value]) => stored[key] !== value);
   const edited = record.title !== row.title || valuesChanged;

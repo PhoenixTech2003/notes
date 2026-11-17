@@ -20,14 +20,14 @@ const DiagramCanvas = dynamic(() => import("./diagram-canvas").then((mod) => mod
 /**
  * A diagram note: an Excalidraw canvas for technical diagrams, drawn by hand,
  * from Mermaid code, or by an AI agent through the MCP diagram tools. Its
- * elements sync as note template values.
+ * elements sync as their own rows, through `@/state/diagram-document`.
  */
 export function DiagramPage({ noteId }: { noteId: string }) {
   const { store, updateNote } = useWorkspace();
   const note = useValue(store.notes$[noteId]);
   const trail = useValue(() => store.getTrail(note.folderId));
   const error = useValue(store.errors$[noteId]);
-  const syncing = useValue(() => store.inFlight$.get() > 0 || store.unsynced$.get());
+  const syncing = useValue(() => store.inFlight$.get() > 0 || store.unsynced$.get() || !!store.editorPending$[noteId].get());
   const online = useValue(store.online$);
 
   return (

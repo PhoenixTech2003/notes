@@ -2,6 +2,8 @@ import { v, ConvexError } from "convex/values";
 import type { Doc } from "../_generated/dataModel";
 import { mutation, internalMutation, type MutationCtx } from "../_generated/server";
 import { owner, ownedNote } from "../model";
+import { diagramEntry, MAX_BATCH, writeDiagram } from "../global/diagram_store";
+import { diagram } from "../../src/lib/templates/diagram";
 export const attachImage = internalMutation({
   args: { noteId: v.id("notes"), storageId: v.id("_storage") },
   returns: v.string(),
@@ -62,3 +64,17 @@ export async function project(ctx: MutationCtx, note: Doc<"notes">, sequence: nu
   await ctx.db.patch("notes", note._id, { excerpt: text.slice(0, 200), updatedAt: Date.now() });
   return true;
 }
+
+/** Saves a batch of a diagram's keys; "" clears one. Returns when each was stored. */
+export const writeDiagramValues = mutation({
+  args: { noteId: v.id("notes"), values: v.array(diagramEntry) },
+  returns: v.number(),
+  handler: async (ctx, { noteId, values }) => {
+    const note = await ownedNote(ctx, await owner(ctx), noteId);
+    if (note.templateKey !== diagram.key) throw new ConvexError("That note isn't a diagram");
+    if (values.length > MAX_BATCH) throw new ConvexError("Too many changes in one save. Try again.");
+    await writeDiagram(ctx, note, Object.fromEntries(values.map(({ key, value }) => [key, value])));
+    await ctx.db.patch("notes", noteId, { updatedAt: Date.now() });
+    return Date.now();
+  },
+});

@@ -84,7 +84,9 @@ export const purgeAttachments = internalMutation({
     }
     const changes = await ctx.db.query("noteChanges").withIndex("by_noteId_and_sequence", q => q.eq("noteId", noteId)).take(30);
     for (const change of changes) await ctx.db.delete("noteChanges", change._id);
-    if (files.length === 30 || changes.length === 30)
+    const shapes = await ctx.db.query("diagramValues").withIndex("by_noteId_and_key", q => q.eq("noteId", noteId)).take(100);
+    for (const shape of shapes) await ctx.db.delete("diagramValues", shape._id);
+    if (files.length === 30 || changes.length === 30 || shapes.length === 100)
       await ctx.scheduler.runAfter(
         0,
         internal.global.mutations.purgeAttachments,

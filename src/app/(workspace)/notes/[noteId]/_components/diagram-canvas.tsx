@@ -4,9 +4,16 @@ import "@excalidraw/excalidraw/index.css";
 import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
 import { Excalidraw, MainMenu } from "@excalidraw/excalidraw";
 import { useValue } from "@legendapp/state/react";
+import { useAction, useConvex } from "convex/react";
 import { WorkflowIcon } from "lucide-react";
+import { api } from "../../../../../../convex/_generated/api";
+import type { Id } from "../../../../../../convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
 import { errorMessage } from "@/lib/error-message";
+import { imageDataUrl, MAX_UPLOAD_BYTES, UPLOADABLE_IMAGES } from "@/lib/diagram-files";
+import { TEXT } from "@/lib/templates/diagram";
+import { openDiagramDocument, type DiagramDocument } from "@/state/diagram-document";
+import type { Workspace } from "@/state/workspace";
 import { useWorkspace } from "../../../../_components/workspace-provider";
 import { createDiagramSync } from "./diagram-sync";
 
@@ -17,21 +24,61 @@ function subscribeToTheme(onChange: () => void) {
   return () => observer.disconnect();
 }
 
-/** An Excalidraw canvas whose elements are the note's template values. */
+// Kept open while the workspace is, so edits still sync after the page is left.
+const documents = new WeakMap<Workspace, Map<string, Promise<DiagramDocument>>>();
+
+/** An Excalidraw canvas whose elements are the diagram's synced keys. */
 export function DiagramCanvas({ noteId }: { noteId: string }) {
+  const { store } = useWorkspace();
+  const client = useConvex();
+  const [diagram, setDiagram] = useState<DiagramDocument>();
+  const [error, setError] = useState("");
+  useEffect(() => {
+    let active = true;
+    let cache = documents.get(store);
+    if (!cache) { cache = new Map(); documents.set(store, cache); }
+    let pending = cache.get(noteId);
+    if (!pending) {
+      pending = openDiagramDocument(client, store, noteId).then(async (opened) => { await opened.ready(); return opened; });
+      cache.set(noteId, pending);
+      pending.catch(() => cache.delete(noteId));
+    }
+    pending.then((value) => { if (active) setDiagram(value); }, (cause) => { if (active) setError(errorMessage(cause, "Unable to open this diagram.")); });
+    return () => { active = false; };
+  }, [client, store, noteId]);
+  if (error) return <p role="alert" className="p-6 text-sm text-destructive">{error}</p>;
+  if (!diagram) return <p role="status" className="p-6 text-sm text-muted-foreground">Opening the canvas…</p>;
+  return <LoadedCanvas noteId={noteId} diagram={diagram} />;
+}
+
+function LoadedCanvas({ noteId, diagram }: { noteId: string; diagram: DiagramDocument }) {
   const { store, updateNoteTemplateValues } = useWorkspace();
-  const values = useValue(() => store.notes$[noteId].templateValues.get() ?? {});
+  const uploadImage = useAction(api.note.actions.uploadImage);
+  // The note keeps the diagram's words, and keys saved there before diagrams had their own rows.
+  const noteValues = useValue(() => store.notes$[noteId].templateValues.get() ?? {});
+  const version = useValue(diagram.version$);
   const dark = useSyncExternalStore(subscribeToTheme, () => document.documentElement.classList.contains("dark"), () => false);
   const [problem, setProblem] = useState("");
   const [sync] = useState(() =>
     createDiagramSync({
-      read: () => store.notes$[noteId].templateValues.peek() ?? {},
-      write: (patch) =>
-        void updateNoteTemplateValues(noteId, patch).catch((cause) => store.errors$[noteId].set(errorMessage(cause, "Unable to save this change."))),
+      read: () => diagram.read(store.notes$[noteId].templateValues.peek() ?? {}),
+      write: ({ [TEXT]: text, ...patch }) => {
+        diagram.write(patch);
+        if (text !== undefined)
+          void updateNoteTemplateValues(noteId, { [TEXT]: text }).catch((cause) => store.errors$[noteId].set(errorMessage(cause, "Unable to save this change.")));
+      },
       report: setProblem,
+      async upload(file) {
+        const remoteId = store.notes$[noteId].remoteId.peek();
+        if (!remoteId || !navigator.onLine || !UPLOADABLE_IMAGES.includes(file.mimeType)) return null;
+        const bytes = await (await fetch(file.dataURL)).arrayBuffer();
+        if (bytes.byteLength > MAX_UPLOAD_BYTES) return null;
+        return uploadImage({ noteId: remoteId as Id<"notes">, bytes, contentType: file.mimeType });
+      },
+      download: imageDataUrl,
     }),
   );
-  useEffect(() => sync.receive(values), [sync, values]);
+  useEffect(() => sync.receive(diagram.read(noteValues)), [sync, diagram, noteValues, version]);
   // Save what the delay is still holding when the page is left. A layout
   // effect cleans up before Excalidraw unmounts and empties its scene; a
   // plain effect would run after, and save the empty scene over the diagram.

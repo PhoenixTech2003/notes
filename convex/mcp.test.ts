@@ -10,6 +10,8 @@ import { internal } from "./_generated/api";
 import { editorExtensions } from "../src/app/(workspace)/notes/[noteId]/_components/editor-extensions";
 import { editorAdapter, initialDocument, renderDocument, replaceBody, type NoteDocument } from "../src/app/(workspace)/notes/[noteId]/_components/automerge-editor";
 import { mcp } from "./mcp";
+import type { Id } from "./_generated/dataModel";
+import { readDiagram } from "./global/diagram_store";
 import schema from "./schema";
 const modules = import.meta.glob("./**/*.ts");
 
@@ -311,7 +313,7 @@ describe("the MCP server", () => {
     note = await read();
     expect(note.elements[1]).toMatchObject({ x: 700, text: "Postgres" });
     expect(note.elements[2].width).toBeGreaterThan(arrow.width + 250);
-    const stored = (await t.run(ctx => ctx.db.get("notes", noteId as never)) as { templateValues: Record<string, string> }).templateValues;
+    const stored = await t.run(ctx => readDiagram(ctx, noteId as Id<"notes">));
     const label = JSON.parse(stored["el:db-label"]) as { x: number; width: number; containerId: string };
     expect(label.containerId).toBe("db");
     expect(label.x + label.width / 2).toBeCloseTo(700 + note.elements[1].width / 2);

@@ -16,6 +16,8 @@ import type * as global_agent_body from "../global/agent_body.js";
 import type * as global_agent_diagram from "../global/agent_diagram.js";
 import type * as global_agent_edits from "../global/agent_edits.js";
 import type * as global_agent_tools from "../global/agent_tools.js";
+import type * as global_diagram_store from "../global/diagram_store.js";
+import type * as global_migrations from "../global/migrations.js";
 import type * as global_money_link from "../global/money_link.js";
 import type * as global_mutations from "../global/mutations.js";
 import type * as global_queries from "../global/queries.js";
@@ -49,6 +51,8 @@ declare const fullApi: ApiFromModules<{
   "global/agent_diagram": typeof global_agent_diagram;
   "global/agent_edits": typeof global_agent_edits;
   "global/agent_tools": typeof global_agent_tools;
+  "global/diagram_store": typeof global_diagram_store;
+  "global/migrations": typeof global_migrations;
   "global/money_link": typeof global_money_link;
   "global/mutations": typeof global_mutations;
   "global/queries": typeof global_queries;
