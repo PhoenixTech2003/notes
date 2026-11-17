@@ -28,7 +28,10 @@ async function serve(request: Request) {
     const url = await imageUrl(decodeURIComponent(image[1]))
     return url ? net.fetch(url) : new Response('Image not found', { status: 404 })
   }
-  const file = join(RENDERER, decodeURIComponent(pathname))
+  // The built page links its scripts relatively (electron-vite's fixed `./assets/`),
+  // so a page reloaded at /notes/:id asks for /notes/assets/…; they all live in /assets/.
+  const asset = pathname.lastIndexOf('/assets/')
+  const file = join(RENDERER, decodeURIComponent(asset > 0 ? pathname.slice(asset) : pathname))
   // Any path without a file extension is a workspace URL, answered by the app.
   const page = !extname(pathname) || !file.startsWith(RENDERER + sep)
   return net.fetch(pathToFileURL(page ? join(RENDERER, 'index.html') : file).toString())
