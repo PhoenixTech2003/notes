@@ -1,7 +1,7 @@
 "use client";
 
 import "@excalidraw/excalidraw/index.css";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
 import { Excalidraw, MainMenu } from "@excalidraw/excalidraw";
 import { useValue } from "@legendapp/state/react";
 import { WorkflowIcon } from "lucide-react";
@@ -32,12 +32,15 @@ export function DiagramCanvas({ noteId }: { noteId: string }) {
     }),
   );
   useEffect(() => sync.receive(values), [sync, values]);
-  // Save what the delay is still holding when the page is left.
-  useEffect(() => {
+  // Save what the delay is still holding when the page is left. A layout
+  // effect cleans up before Excalidraw unmounts and empties its scene; a
+  // plain effect would run after, and save the empty scene over the diagram.
+  useLayoutEffect(() => {
+    sync.open();
     window.addEventListener("pagehide", sync.save);
     return () => {
       window.removeEventListener("pagehide", sync.save);
-      sync.save();
+      sync.close();
     };
   }, [sync]);
 

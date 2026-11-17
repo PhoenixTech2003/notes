@@ -46,6 +46,8 @@ export function createDiagramSync({ read, write, report }: {
   let api: ExcalidrawImperativeAPI | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let measuring = false;
+  /** Set once the page is left: Excalidraw empties its scene as it unmounts, which must not be saved as an erased diagram. */
+  let closed = false;
 
   const initial = read();
   for (const [key, value] of Object.entries(initial)) if (key.startsWith(ELEMENT) || key.startsWith(FILE)) known.set(key, value);
@@ -56,7 +58,7 @@ export function createDiagramSync({ read, write, report }: {
   function save() {
     clearTimeout(timer);
     timer = undefined;
-    if (!api) return;
+    if (!api || closed) return;
     const next = new Map(known);
     const patch: Values = {};
     const set = (key: string, value: string) => {
@@ -102,6 +104,7 @@ export function createDiagramSync({ read, write, report }: {
     measuring = true;
     try {
       await document.fonts.load("20px Excalifont").catch(() => undefined);
+      if (closed) return;
       const elements = restoreElements(api.getSceneElementsIncludingDeleted(), null, { refreshDimensions: true, repairBindings: true });
       const byId = new Map(elements.map((element) => [element.id, element]));
       api.updateScene({
@@ -125,7 +128,7 @@ export function createDiagramSync({ read, write, report }: {
     try {
       const { parseMermaidToExcalidraw } = await import("@excalidraw/mermaid-to-excalidraw");
       const { elements: skeleton, files } = await parseMermaidToExcalidraw(code);
-      if (!api) return;
+      if (!api || closed) return;
       const converted = convertToExcalidrawElements(skeleton, { regenerateIds: true });
       const ids = new Map(converted.map((element, at) => [element.id, `${id}-${at}`]));
       const mine = new Set(ids.values());
@@ -158,7 +161,7 @@ export function createDiagramSync({ read, write, report }: {
 
   /** Draws in what changed in the note's values since this device last read them. */
   function receive(values: Values) {
-    if (!api) return;
+    if (!api || closed) return;
     const scene = api.getSceneElementsIncludingDeleted();
     const local = new Map(scene.map((element) => [element.id, element]));
     // Edited here and not saved yet: this device's version stands, and is saved next.
@@ -217,6 +220,14 @@ export function createDiagramSync({ read, write, report }: {
     },
     save,
     receive,
+    open() {
+      closed = false;
+    },
+    /** Saves what the delay is still holding, then stops reading the canvas. Call before Excalidraw unmounts. */
+    close() {
+      save();
+      closed = true;
+    },
     openMermaid() {
       api?.updateScene({ ...NEVER, appState: { openDialog: { name: "ttd", tab: "mermaid" } } });
     },
