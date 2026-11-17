@@ -15,6 +15,7 @@ import { ItemNotFound } from "../../../../_components/item-not-found";
 import { NoteEditorSkeleton } from "./note-skeleton";
 import { TemplatePage } from "./template-page";
 import { BrainstormPage } from "./brainstorm-page";
+import { DiagramPage } from "./diagram-page";
 import { useTemplate } from "@/hooks/use-uploaded-templates";
 import { editorExtensions } from "./editor-extensions";
 import type { NoteDocumentSession } from "@/state/note-document";
@@ -41,6 +42,7 @@ export function NotePage({ noteId }: { noteId: string }) {
   if (loading) return <p className="p-6" role="status">{online ? "Loading form…" : "Uploaded forms open when you're online."}</p>;
   if (missing) return <p className="p-6" role="status">The uploaded template this form was made from has been deleted.</p>;
   if (template?.kind === "tasks") return <BrainstormPage key={noteId} noteId={noteId} />;
+  if (template?.kind === "diagram") return <DiagramPage key={noteId} noteId={noteId} />;
   if (template) return <TemplatePage key={noteId} noteId={noteId} template={template} />;
   return <OpenNote key={noteId} noteId={noteId} />;
 }

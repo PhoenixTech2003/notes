@@ -2,7 +2,8 @@ import { McpServer, tool } from "@convex-dev/mcp";
 import { ConvexError, v } from "convex/values";
 import { components, internal } from "./_generated/api";
 import { env } from "./_generated/server";
-import { noteSummaryValidator, noteValidator, templateValidator } from "./global/agent_tools";
+import { shapeChangeValidator, shapeValidator } from "./global/agent_diagram";
+import { kindValidator, noteSummaryValidator, noteValidator, templateValidator } from "./global/agent_tools";
 import { callTodo, sendTasks } from "./global/todo_link";
 import { calendarTodoValidator, PRIORITIES } from "./validators";
 
@@ -46,10 +47,10 @@ export const mcp: McpServer = new McpServer(components.mcp, {
   title: "Notes",
   version: "1.0.0",
   instructions:
-    "The user's notes app. Notes live in folders; a note is a rich-text note, a brainstorming note (a list of tasks), or a filled-in form. " +
+    "The user's notes app. Notes live in folders; a note is a rich-text note, a brainstorming note (a list of tasks), a filled-in form, or a diagram. " +
     "Find notes with search_notes or list_notes, then read_note for the full content. " +
     "Create, rename, move and delete folders and notes; write a rich-text note's body as HTML with write_note_body; " +
-    "fill a form with fill_form; add, change and delete brainstorming tasks. " +
+    "fill a form with fill_form; add, change and delete brainstorming tasks; draw on a diagram with draw_diagram, from Mermaid code or shapes and arrows. " +
     "Brainstorming tasks can be sent to the user's To-do app with transfer_brainstorm_task; todo_calendar shows what To-do has due, " +
     "and complete_todo and reschedule_todo change To-do's todos.",
   consentUrl: `${env.SITE_URL}/connect/agent`,
@@ -72,10 +73,10 @@ export const mcp: McpServer = new McpServer(components.mcp, {
     list_notes: tool({
       description:
         "List the user's notes, most recently edited first. Optionally only those directly in one folder (an id from list_folders) " +
-        "or of one kind: \"note\" (rich text), \"brainstorming\" (task lists) or \"form\".",
+        "or of one kind: \"note\" (rich text), \"brainstorming\" (task lists), \"form\" or \"diagram\".",
       args: {
         folderId: v.optional(v.string()),
-        kind: v.optional(v.union(v.literal("note"), v.literal("brainstorming"), v.literal("form"))),
+        kind: v.optional(kindValidator),
         limit: v.optional(v.number()),
       },
       returns: v.object({ notes: v.array(noteSummaryValidator) }),
@@ -89,7 +90,8 @@ export const mcp: McpServer = new McpServer(components.mcp, {
       description:
         "Read one note. A rich-text note returns its body as `html`. A brainstorming note returns its `tasks` (with subtasks, due dates, " +
         "priority, whether each is completed or already sent to To-do) and the To-do list it sends to. " +
-        "A form returns its `fields` and `answers`, keyed by field id.",
+        "A form returns its `fields` and `answers`, keyed by field id. A diagram returns its `elements`: shapes with their position, size and the " +
+        "`text` written on them, and arrows with the ids they run `from` and `to`; plus any `pendingMermaid` code not drawn yet and `mermaidErrors`.",
       args: { noteId: v.string() },
       returns: v.object({ note: v.union(v.null(), noteValidator) }),
       annotations: read,
@@ -107,7 +109,7 @@ export const mcp: McpServer = new McpServer(components.mcp, {
       args: { query: v.string(), limit: v.optional(v.number()) },
       returns: v.object({
         results: v.array(v.object({
-          id: v.string(), title: v.string(), kind: v.union(v.literal("note"), v.literal("brainstorming"), v.literal("form")),
+          id: v.string(), title: v.string(), kind: kindValidator,
           folder: v.string(), updatedAt: v.string(), snippet: v.string(),
           matchingTasks: v.optional(v.array(v.object({ entryId: v.string(), title: v.string() }))),
         })),
@@ -171,7 +173,7 @@ export const mcp: McpServer = new McpServer(components.mcp, {
 
     list_templates: tool({
       description:
-        "What notes can be made from besides a blank rich-text note: \"brainstorming\" (a task list) and forms, built in or uploaded. " +
+        "What notes can be made from besides a blank rich-text note: \"brainstorming\" (a task list), \"diagram\" (a drawing canvas) and forms, built in or uploaded. " +
         "Pass a `key` to create_note as `templateKey`.",
       returns: v.object({ templates: v.array(templateValidator) }),
       annotations: read,
@@ -215,7 +217,7 @@ export const mcp: McpServer = new McpServer(components.mcp, {
     create_note: tool({
       description:
         "Create a note in a folder. Leave `templateKey` out for a rich-text note, whose body `html` may be given here; " +
-        "use \"brainstorming\" for a task list, or a form's key from list_templates. Returns the new note's id.",
+        "use \"brainstorming\" for a task list, \"diagram\" for a canvas to draw on with draw_diagram, or a form's key from list_templates. Returns the new note's id.",
       args: { folderId: v.string(), title: v.optional(v.string()), templateKey: v.optional(v.string()), html: v.optional(v.string()) },
       returns: v.object({ id: v.string() }),
       annotations: edit,
@@ -311,6 +313,49 @@ export const mcp: McpServer = new McpServer(components.mcp, {
       scope: "notes:write",
       handler: async (ctx, args, user) => {
         await ctx.runMutation(internal.global.agent_edits.removeTask, { ownerId: user.userId, ...args });
+        return ok;
+      },
+    }),
+    draw_diagram: tool({
+      description:
+        "Draw on a diagram note (create one with create_note and templateKey \"diagram\"), adding to what is there, or replacing it with `clear`. " +
+        "`mermaid` is Mermaid code: flowchart, sequence, class, state and entity-relationship diagrams become editable shapes, other kinds a picture. " +
+        "It is the easiest way to draw a whole diagram, laid out for you, but it is drawn when the user next has the diagram open: " +
+        "until then read_note lists it under `pendingMermaid`, and code that fails to parse under `mermaidErrors`. " +
+        "`elements` are drawn at once, where you place them: \"rectangle\", \"ellipse\" and \"diamond\" take `x`, `y` (top-left, in pixels, y downwards) and " +
+        "optionally `width`, `height` and a `text` label; \"text\" takes `x`, `y` and `text`; \"arrow\" and \"line\" run `from` one element's id `to` another's " +
+        "(give elements your own short `id` to join them in the same call), or from `x`, `y` across `width` and down `height`, with an optional `text` label. " +
+        "Leave about 60 pixels between shapes. Colours are CSS colours, e.g. `backgroundColor` \"#a5d8ff\". Returns the new elements' ids, in order.",
+      args: { noteId: v.string(), mermaid: v.optional(v.string()), elements: v.optional(v.array(shapeValidator)), clear: v.optional(v.boolean()) },
+      returns: v.object({ ids: v.array(v.string()) }),
+      annotations: edit,
+      scope: "notes:write",
+      handler: async (ctx, args, user) => {
+        if (!args.mermaid && !args.elements?.length && !args.clear) throw new ConvexError("Send `mermaid` code, `elements`, or both");
+        return { ids: await ctx.runMutation(internal.global.agent_diagram.draw, { ownerId: user.userId, ...args }) };
+      },
+    }),
+    update_diagram_elements: tool({
+      description:
+        "Move, resize, restyle or relabel elements of a diagram, by the ids read_note lists. Send only what changes: `x`, `y`, `width`, `height`, " +
+        "`text` (\"\" removes a label), `strokeColor`, `backgroundColor`, `strokeStyle`. Labels and attached arrows follow a shape that moves.",
+      args: { noteId: v.string(), elements: v.array(shapeChangeValidator) },
+      returns: done,
+      annotations: { ...edit, idempotentHint: true },
+      scope: "notes:write",
+      handler: async (ctx, args, user) => {
+        await ctx.runMutation(internal.global.agent_diagram.change, { ownerId: user.userId, ...args });
+        return ok;
+      },
+    }),
+    delete_diagram_elements: tool({
+      description: "Delete elements from a diagram by id, with their labels. Arrows that joined a deleted shape stay where they are.",
+      args: { noteId: v.string(), ids: v.array(v.string()) },
+      returns: done,
+      annotations: remove,
+      scope: "notes:write",
+      handler: async (ctx, args, user) => {
+        await ctx.runMutation(internal.global.agent_diagram.erase, { ownerId: user.userId, ...args });
         return ok;
       },
     }),

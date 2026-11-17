@@ -22,7 +22,7 @@ import {
 } from "@/components/ui/item";
 import { useCreateNote } from "@/hooks/use-create-note";
 import { useUploadedTemplates } from "@/hooks/use-uploaded-templates";
-import { templates as builtIn } from "@/lib/templates";
+import { pickableTemplates as builtIn } from "@/lib/templates";
 import { toPdfTemplate, uploadedTemplateId } from "@/lib/templates/uploaded";
 import { useWorkspaceRouter } from "@/state/navigation";
 

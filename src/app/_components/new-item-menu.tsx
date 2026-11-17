@@ -6,6 +6,7 @@ import {
   FolderPlusIcon,
   LayoutTemplateIcon,
   PlusIcon,
+  WorkflowIcon,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -15,14 +16,15 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useCreateNote } from "@/hooks/use-create-note";
+import { diagram } from "@/lib/templates/diagram";
 import { CreateFolderDialog } from "./create-folder-dialog";
 import { TemplatePickerDialog } from "./template-picker-dialog";
 
 type Dialog = "folder" | "template" | null;
 
 /**
- * "New" asks what to add to a folder: a note, a folder, or a note started from
- * a template.
+ * "New" asks what to add to a folder: a note, a diagram, a folder, or a note
+ * started from a template.
  */
 export function NewItemMenu({ folderId }: { folderId: string }) {
   const createNote = useCreateNote();
@@ -43,6 +45,10 @@ export function NewItemMenu({ folderId }: { folderId: string }) {
           <DropdownMenuItem onClick={() => void createNote(folderId)}>
             <FileTextIcon />
             Note
+          </DropdownMenuItem>
+          <DropdownMenuItem onClick={() => void createNote(folderId, { templateKey: diagram.key, title: "" })}>
+            <WorkflowIcon />
+            Diagram
           </DropdownMenuItem>
           <DropdownMenuItem onClick={() => setDialog("folder")}>
             <FolderPlusIcon />

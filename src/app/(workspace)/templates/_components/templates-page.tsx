@@ -7,7 +7,7 @@ import { DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdow
 import { Skeleton } from "@/components/ui/skeleton";
 import { toast } from "@/components/ui/toast";
 import { useUploadedTemplates, useUploadTemplate } from "@/hooks/use-uploaded-templates";
-import { templates as builtIn, type Template } from "@/lib/templates";
+import { pickableTemplates as builtIn, type Template } from "@/lib/templates";
 import { templateEditorHref } from "@/lib/search-params/template-editor";
 import { templateCounts, toPdfTemplate, type UploadedTemplate } from "@/lib/templates/uploaded";
 import { useWorkspaceRouter } from "@/state/navigation";

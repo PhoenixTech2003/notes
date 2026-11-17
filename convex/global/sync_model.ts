@@ -175,7 +175,9 @@ export async function writeNote(ctx: MutationCtx, ownerId: string, patch: Infer<
       throw new ConvexError("Upload images instead of embedding image data");
     // Room for a few signature images alongside the typed answers.
     if (new TextEncoder().encode(Object.entries(templateValues).flat().join("")).length > 600_000)
-      throw new ConvexError("This form is too large. Use smaller signature images.");
+      throw new ConvexError(row.templateKey === "diagram"
+        ? "This diagram is too large. Remove some elements or images."
+        : "This form is too large. Use smaller signature images.");
   }
   // Template answers are the searchable body of a form; its editor body is empty.
   // Layout settings (`field:setting` keys) and images are not answers.

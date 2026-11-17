@@ -72,7 +72,7 @@ export default function NoteScreen() {
           <EmptyState
             icon={ExternalLink}
             title={note.title || template.name}
-            body={`${template.name} forms are filled in and downloaded as PDFs on the web.`}
+            body={template.kind === "diagram" ? "Diagrams are drawn on the web and in the desktop app." : `${template.name} forms are filled in and downloaded as PDFs on the web.`}
             action={
               <Button
                 label="Open on the web"

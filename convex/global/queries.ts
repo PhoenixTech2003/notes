@@ -5,7 +5,7 @@ import {
 import { v } from "convex/values";
 import { query } from "../_generated/server";
 import { authComponent } from "../auth";
-import { owner } from "../model";
+import { owner, ownedNote } from "../model";
 import { templateFieldValidator } from "../validators";
 import { syncFolder, syncNote, folderRecord, noteRecord } from "./sync_model";
 
@@ -69,6 +69,22 @@ export const syncNotes = query({
       .withIndex("by_ownerId_and_updatedAt", (q) => q.eq("ownerId", ownerId).gte("updatedAt", since))
       .paginate({ ...paginationOpts, numItems: Math.min(paginationOpts.numItems, 20) });
     return { ...result, page: await Promise.all(result.page.map((row) => noteRecord(ctx, row))) };
+  },
+});
+
+/** The synced bodies of up to 20 rich-text notes, as HTML, for exporting a folder. Notes that are gone are left out. */
+export const noteBodies = query({
+  args: { ids: v.array(v.id("notes")) },
+  returns: v.array(v.object({ id: v.id("notes"), html: v.string() })),
+  handler: async (ctx, { ids }) => {
+    const ownerId = await owner(ctx);
+    const bodies = [];
+    for (const id of ids.slice(0, 20)) {
+      const note = await ownedNote(ctx, ownerId, id).catch(() => null);
+      const body = note && await ctx.db.query("noteContents").withIndex("by_noteId", (q) => q.eq("noteId", id)).unique();
+      if (body) bodies.push({ id, html: body.content });
+    }
+    return bodies;
   },
 });
 

@@ -5,6 +5,7 @@ import { ownedNote, trail } from "../model";
 import { appendChanges, project } from "../note/mutations";
 import { PRIORITIES } from "../validators";
 import { formFields } from "./agent_tools";
+import { diagram } from "../../src/lib/templates/diagram";
 import { findFolder, findNote, writeFolder, writeNote } from "./sync_model";
 import { queueCalendarPush } from "./todo_calendar";
 import { BRAINSTORMING, linkValidator, linkValues } from "./todo_link";
@@ -29,7 +30,7 @@ async function liveFolder(ctx: MutationCtx, ownerId: string, id: string) {
   await trail(ctx, ownerId, folder._id);
   return folder;
 }
-async function liveNote(ctx: MutationCtx, ownerId: string, id: string) {
+export async function liveNote(ctx: MutationCtx, ownerId: string, id: string) {
   const note = await findNote(ctx, ownerId, id);
   if (!note) throw new ConvexError("Note not found");
   return ownedNote(ctx, ownerId, note._id);
@@ -76,7 +77,7 @@ export const saveNote = internalMutation({
     if (changes.folderId) await liveFolder(ctx, ownerId, changes.folderId);
     if (existing && changes.templateKey !== undefined) throw new ConvexError("A note keeps the kind it was made as");
     const key = changes.templateKey;
-    if (key && key !== BRAINSTORMING && !(await formFields(ctx, ownerId, key)))
+    if (key && key !== BRAINSTORMING && key !== diagram.key && !(await formFields(ctx, ownerId, key)))
       throw new ConvexError("Unknown template; list_templates has the ones you can use");
     if (changes.title !== undefined) changes.title = changes.title.trim();
     const note = await writeNote(ctx, ownerId, { id: existing?._id ?? crypto.randomUUID(), writeId: writeId(), ...changes }, DEVICE);
@@ -86,7 +87,7 @@ export const saveNote = internalMutation({
 });
 
 /** Merges `patch` into the note's template values; an empty value clears a key. */
-async function writeValues(ctx: MutationCtx, note: Doc<"notes">, patch: Record<string, string>) {
+export async function writeValues(ctx: MutationCtx, note: Doc<"notes">, patch: Record<string, string>) {
   await writeNote(ctx, note.ownerId, { id: note._id, writeId: writeId(), templateValues: patch }, DEVICE);
   if (note.templateKey === BRAINSTORMING) await queueCalendarPush(ctx, note.ownerId);
 }

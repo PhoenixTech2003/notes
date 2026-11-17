@@ -2,6 +2,7 @@
 
 import { useState, type ReactElement } from "react";
 import {
+  DownloadIcon,
   FilePlusIcon,
   FolderPlusIcon,
   FolderInputIcon,
@@ -9,6 +10,7 @@ import {
   MoreHorizontalIcon,
   PencilIcon,
   Trash2Icon,
+  WorkflowIcon,
 } from "lucide-react";
 import {
   DropdownMenu,
@@ -22,7 +24,12 @@ import { DeleteItemDialog } from "./delete-item-dialog";
 import { NameDialog } from "./name-dialog";
 import { MoveItemDialog } from "./move-item-dialog";
 import { TemplatePickerDialog } from "./template-picker-dialog";
+import { useConvex } from "convex/react";
+import { toast } from "@/components/ui/toast";
 import { useCreateNote } from "@/hooks/use-create-note";
+import { errorMessage } from "@/lib/error-message";
+import { diagram } from "@/lib/templates/diagram";
+import { downloadFile, pluralize } from "@/lib/utils";
 import { useWorkspace, type WorkspaceItem } from "./workspace-provider";
 
 type Dialog = "new-template" | "new-folder" | "rename" | "move" | "delete" | null;
@@ -36,7 +43,8 @@ export function ItemActionsMenu({
   trigger: ReactElement;
   align?: "start" | "end";
 }) {
-  const { renameFolder, updateNote } = useWorkspace();
+  const { store, renameFolder, updateNote } = useWorkspace();
+  const client = useConvex();
   const createNote = useCreateNote();
   const [dialog, setDialog] = useState<Dialog>(null);
   const isFolder = item.kind === "folder";
@@ -46,6 +54,21 @@ export function ItemActionsMenu({
     open: dialog === kind,
     onOpenChange: (open: boolean) => setDialog(open ? kind : null),
   });
+
+  /** Saves the folder, with everything in it, as a zip of documents. */
+  function downloadFolder(folderId: string) {
+    const zipped = import("@/lib/folder-zip").then(({ zipFolder }) => zipFolder(client, store, folderId));
+    void toast.promise(zipped, {
+      loading: { title: "Zipping folder…" },
+      success: ({ name, bytes, skipped }) => {
+        downloadFile(bytes, name, "application/zip");
+        return skipped.length
+          ? { type: "warning", title: `Downloaded without ${pluralize(skipped.length, "note")}`, description: `Could not be exported: ${skipped.join(", ")}` }
+          : { title: "Folder downloaded" };
+      },
+      error: (cause) => ({ title: "Unable to download this folder", description: errorMessage(cause) }),
+    }).catch(() => {});
+  }
 
   return (
     <>
@@ -64,6 +87,10 @@ export function ItemActionsMenu({
               >
                 <FilePlusIcon />
                 New note
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => void createNote(item.folder.id, { templateKey: diagram.key, title: "" })}>
+                <WorkflowIcon />
+                New diagram
               </DropdownMenuItem>
               <DropdownMenuItem onClick={() => setDialog("new-folder")}>
                 <FolderPlusIcon />
@@ -84,6 +111,12 @@ export function ItemActionsMenu({
             <FolderInputIcon />
             Move to…
           </DropdownMenuItem>
+          {item.kind === "folder" && (
+            <DropdownMenuItem onClick={() => downloadFolder(item.folder.id)}>
+              <DownloadIcon />
+              Download as zip
+            </DropdownMenuItem>
+          )}
           <DropdownMenuItem
             variant="destructive"
             onClick={() => setDialog("delete")}

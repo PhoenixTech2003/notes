@@ -5,6 +5,7 @@ import { ownedNote, trail } from "../model";
 import { calendarTodoValidator, PRIORITIES } from "../validators";
 import { BRAINSTORMING, brainstormNotes, brainstormTasks, readLink } from "./todo_link";
 import { pdfTemplates, templates } from "../../src/lib/templates";
+import { diagram, readElements, readMermaid, readMermaidErrors, type SceneElement } from "../../src/lib/templates/diagram";
 import { uploadedTemplateId, uploadedTemplateKey } from "../../src/lib/templates/uploaded";
 
 /**
@@ -12,10 +13,10 @@ import { uploadedTemplateId, uploadedTemplateKey } from "../../src/lib/templates
  * connection verified. Results are shaped for a model: no internal fields.
  */
 
-const kindValidator = v.union(v.literal("note"), v.literal("brainstorming"), v.literal("form"));
-type Kind = "note" | "brainstorming" | "form";
+export const kindValidator = v.union(v.literal("note"), v.literal("brainstorming"), v.literal("form"), v.literal("diagram"));
+type Kind = Infer<typeof kindValidator>;
 const kind = (note: Doc<"notes">): Kind =>
-  !note.templateKey ? "note" : note.templateKey === BRAINSTORMING ? "brainstorming" : "form";
+  !note.templateKey ? "note" : note.templateKey === BRAINSTORMING ? "brainstorming" : note.templateKey === diagram.key ? "diagram" : "form";
 const iso = (time: number) => new Date(time).toISOString();
 
 export const noteSummaryValidator = v.object({
@@ -108,12 +109,40 @@ export const listNotes = internalQuery({
   },
 });
 
+const diagramElementValidator = v.object({
+  id: v.string(), type: v.string(), x: v.number(), y: v.number(), width: v.number(), height: v.number(),
+  text: v.optional(v.string()), from: v.optional(v.string()), to: v.optional(v.string()),
+});
+/** A diagram as an agent reads it: a shape's label is its `text`, and an arrow names what it joins. */
+function describeDiagram(values: Record<string, string>) {
+  const all = readElements(values).filter(element => !element.isDeleted);
+  const isLabel = (element: SceneElement) => element.type === "text" && !!element.containerId;
+  type Binding = { elementId: string } | null;
+  const labels = new Map(all.filter(isLabel).map(element => [element.containerId, element.text]));
+  return {
+    elements: all.filter(element => !isLabel(element)).map(element => {
+      const text = element.type === "text" ? element.text : labels.get(element.id);
+      const from = (element.startBinding as Binding)?.elementId, to = (element.endBinding as Binding)?.elementId;
+      return {
+        id: element.id, type: element.type,
+        x: Math.round(element.x), y: Math.round(element.y), width: Math.round(element.width), height: Math.round(element.height),
+        ...(text ? { text } : {}), ...(from ? { from } : {}), ...(to ? { to } : {}),
+      };
+    }),
+    pendingMermaid: readMermaid(values).map(({ code }) => code),
+    mermaidErrors: readMermaidErrors(values),
+  };
+}
+
 export const noteValidator = noteSummaryValidator.omit("excerpt").extend({
   html: v.optional(v.string()),
   answers: v.optional(v.record(v.string(), v.string())),
   fields: v.optional(v.array(formFieldValidator)),
   todoList: v.optional(v.string()),
   tasks: v.optional(v.array(taskValidator)),
+  elements: v.optional(v.array(diagramElementValidator)),
+  pendingMermaid: v.optional(v.array(v.string())),
+  mermaidErrors: v.optional(v.array(v.string())),
 });
 export const readNote = internalQuery({
   args: { ownerId: v.string(), noteId: v.string() },
@@ -129,6 +158,7 @@ export const readNote = internalQuery({
       const link = readLink(values);
       return { ...head, ...(link ? { todoList: `${link.workspaceTitle} / ${link.listTitle}` } : {}), tasks: brainstormTasks(values) };
     }
+    if (head.kind === "diagram") return { ...head, ...describeDiagram(values) };
     if (head.kind === "form") {
       const fields = await formFields(ctx, ownerId, note.templateKey);
       // Typed answers only, as search has them: no layout settings or signature images.
@@ -206,9 +236,9 @@ export const todoCalendarFor = internalQuery({
 });
 
 export const templateValidator = v.object({
-  key: v.string(), name: v.string(), kind: v.union(v.literal("brainstorming"), v.literal("form")), description: v.string(),
+  key: v.string(), name: v.string(), kind: v.union(v.literal("brainstorming"), v.literal("form"), v.literal("diagram")), description: v.string(),
 });
-/** What a note can be made from besides a blank rich-text note: brainstorming, and the built-in and uploaded forms. */
+/** What a note can be made from besides a blank rich-text note: brainstorming, a diagram, and the built-in and uploaded forms. */
 export const listTemplates = internalQuery({
   args: { ownerId: v.string() },
   returns: v.array(templateValidator),
@@ -217,7 +247,7 @@ export const listTemplates = internalQuery({
     return [
       ...templates.map(template => ({
         key: template.key, name: template.name, description: template.description,
-        kind: template.kind === "tasks" ? "brainstorming" as const : "form" as const,
+        kind: template.kind === "tasks" ? "brainstorming" as const : template.kind === "diagram" ? "diagram" as const : "form" as const,
       })),
       ...uploaded.map(row => ({
         key: uploadedTemplateKey(row._id), name: row.name, kind: "form" as const,

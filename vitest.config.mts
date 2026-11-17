@@ -4,5 +4,7 @@ export default defineConfig({
   test: {
     environment: "edge-runtime",
     include: ["convex/**/*.test.ts", "src/**/*.test.ts"],
+    // Excalidraw imports JSON without an import attribute, which only Vite accepts.
+    server: { deps: { inline: [/@excalidraw/] } },
   },
 });

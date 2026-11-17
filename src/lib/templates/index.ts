@@ -1,12 +1,16 @@
 import { brainstorming } from "./brainstorming";
+import { diagram } from "./diagram";
 import { omutSellingForm } from "./omut-selling-form";
 import { rippleAfricaContract } from "./ripple-africa-contract";
-import type { Template } from "./types";
+import type { PdfTemplate, TasksTemplate, Template } from "./types";
 import { uploadedTemplateId } from "./uploaded";
 
 export type * from "./types";
 
-export const templates: readonly Template[] = [omutSellingForm, rippleAfricaContract, brainstorming];
+export const templates: readonly Template[] = [omutSellingForm, rippleAfricaContract, brainstorming, diagram];
+
+/** Templates offered where one is picked; a diagram is started from the New menu instead. */
+export const pickableTemplates = templates.filter((template): template is PdfTemplate | TasksTemplate => template.kind !== "diagram");
 
 /** Templates that fill in a printed PDF form. */
 export const pdfTemplates = templates.filter((template) => template.kind === "pdf");

@@ -59,4 +59,7 @@ export type PdfTemplate = TemplateInfo & {
 /** A list of to-do tasks shaped like the To-do app's entries. */
 export type TasksTemplate = TemplateInfo & { kind: "tasks" };
 
-export type Template = PdfTemplate | TasksTemplate;
+/** A canvas of shapes, arrows and text, drawn by hand or from Mermaid code. */
+export type DiagramTemplate = TemplateInfo & { kind: "diagram" };
+
+export type Template = PdfTemplate | TasksTemplate | DiagramTemplate;

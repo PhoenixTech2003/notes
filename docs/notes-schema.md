@@ -50,6 +50,42 @@ narrower boxes are redrawn over the printed ones). Signatures are typed text or
 a drawn/uploaded PNG stored as a data URL. Settings and images are kept out of
 search text, and a form's stored values are capped at 600 KB.
 
+## Diagrams
+
+A diagram is a note with `templateKey: "diagram"`: an Excalidraw canvas
+(`diagram-page.tsx`) whose built-in Mermaid dialog turns flowchart, sequence,
+class, state and entity-relationship code into editable shapes. Like a form, it
+never opens an Automerge document. The scene lives in `templateValues`
+(`src/lib/templates/diagram.ts`): `el:<id>` holds one Excalidraw element as
+JSON, `file:<id>` an image, and `text` the words on the canvas, which is the
+only key search and excerpts read. One key per element means two devices
+editing different shapes both keep their changes; the same shape resolves to
+the last accepted write. `diagram-sync.ts` saves changed elements half a second
+after an edit and draws in elements changed elsewhere, unless this device has
+an unsaved edit to the same element.
+
+Template values hold at most 1024 keys and 600 KB, so a diagram stops saving,
+with a message, past 1000 elements and images or 500 KB. Excalidraw's fonts are
+served from `public/excalidraw/fonts` (copied from the package, without the
+13 MB CJK font, which still loads from Excalidraw's CDN on the web).
+
+Agents draw through the MCP tools `draw_diagram`, `update_diagram_elements` and
+`delete_diagram_elements` (`convex/global/agent_diagram.ts`). Shapes, text and
+arrows are written as complete elements, with estimated text sizes and a
+`customData.agent` mark; the next device to open the diagram measures the text,
+centres labels and clears the mark. Convex cannot run Mermaid, so Mermaid code
+waits under `mermaid:<id>` until a device draws it, giving its elements ids
+derived from that key so two devices drawing at once agree. Code that fails to
+parse is reported back to the agent under `error:<id>`.
+
+## Downloading a folder
+
+"Download as zip" in a folder's menu (`src/lib/folder-zip.ts`) zips the folder
+and its subfolders in the browser: notes as PDFs, forms as their filled-in PDF,
+brainstorming notes as Markdown checklists and diagrams as SVGs that Excalidraw
+can reopen. Note bodies come from `noteBodies` as last synced, so it needs a
+connection and leaves out edits not yet saved.
+
 ## Editor content
 
 `src/state/note-document.ts` owns an Automerge document per note, persisted through

@@ -68,9 +68,9 @@ describe("the MCP server", () => {
     const { body } = await rpc(await key("alice"), "tools/list");
     expect(body.result.tools.map((tool: { name: string }) => tool.name).sort()).toEqual([
       "add_brainstorm_task", "brainstorm_tasks_due", "complete_todo", "create_folder", "create_note", "delete_brainstorm_task",
-      "delete_folder", "delete_note", "fill_form", "list_folders", "list_notes", "list_templates", "read_note", "reschedule_todo",
+      "delete_diagram_elements", "delete_folder", "delete_note", "draw_diagram", "fill_form", "list_folders", "list_notes", "list_templates", "read_note", "reschedule_todo",
       "search_notes", "set_brainstorm_todo_list", "todo_calendar", "todo_lists", "transfer_brainstorm_task", "update_brainstorm_task",
-      "update_folder", "update_note", "write_note_body",
+      "update_diagram_elements", "update_folder", "update_note", "write_note_body",
     ]);
   });
 
@@ -276,6 +276,54 @@ describe("the MCP server", () => {
     const refused = await call(alice, "write_note_body", { noteId: other, html: "<p>Four</p>" });
     expect(refused.result?.isError).toBe(true);
     expect(refused.result?.content[0].text).toMatch(/Open the note in the app/);
+  });
+
+  test("draws on a diagram, and moves, relabels and deletes its elements", async () => {
+    const { t, key, call } = await setup();
+    const alice = await key("alice");
+    const folderId = ((await call(alice, "list_folders")).result?.structuredContent?.folders as { id: string }[])[0].id;
+    const noteId = (await call(alice, "create_note", { folderId, templateKey: "diagram", title: "System" })).result?.structuredContent?.id as string;
+    type Drawn = { id: string; type: string; x: number; y: number; width: number; text?: string; from?: string; to?: string };
+    const read = async () => (await call(alice, "read_note", { noteId })).result?.structuredContent?.note as
+      { kind: string; elements: Drawn[]; pendingMermaid: string[] };
+
+    const drawn = await call(alice, "draw_diagram", { noteId, mermaid: "flowchart LR\n  A --> B", elements: [
+      { type: "arrow", from: "api", to: "db", text: "reads" },
+      { id: "api", type: "rectangle", x: 0, y: 0, text: "API" },
+      { id: "db", type: "ellipse", x: 400, y: 0, text: "Database" },
+    ] });
+    expect(drawn.result?.isError).toBeFalsy();
+    const [arrowId] = drawn.result?.structuredContent?.ids as string[];
+    let note = await read();
+    expect(note).toMatchObject({ kind: "diagram", pendingMermaid: ["flowchart LR\n  A --> B"] });
+    expect(note.elements).toMatchObject([
+      { id: "api", type: "rectangle", text: "API" }, { id: "db", type: "ellipse", text: "Database" },
+      { id: arrowId, type: "arrow", from: "api", to: "db", text: "reads" },
+    ]);
+    // The arrow runs between the shapes' outlines.
+    const arrow = note.elements[2], api = note.elements[0];
+    expect(arrow.x).toBeGreaterThan(api.x + api.width);
+    expect(arrow.x + arrow.width).toBeLessThan(400);
+    expect((await call(alice, "search_notes", { query: "Database" })).result?.structuredContent?.results).toMatchObject([{ id: noteId }]);
+
+    // A shape that moves takes its label and its arrows with it.
+    await call(alice, "update_diagram_elements", { noteId, elements: [{ id: "db", x: 700, text: "Postgres" }] });
+    note = await read();
+    expect(note.elements[1]).toMatchObject({ x: 700, text: "Postgres" });
+    expect(note.elements[2].width).toBeGreaterThan(arrow.width + 250);
+    const stored = (await t.run(ctx => ctx.db.get("notes", noteId as never)) as { templateValues: Record<string, string> }).templateValues;
+    const label = JSON.parse(stored["el:db-label"]) as { x: number; width: number; containerId: string };
+    expect(label.containerId).toBe("db");
+    expect(label.x + label.width / 2).toBeCloseTo(700 + note.elements[1].width / 2);
+
+    expect((await call(alice, "draw_diagram", { noteId, elements: [{ id: "api", type: "rectangle", x: 0, y: 0 }] })).result?.isError).toBe(true);
+    expect((await call(alice, "draw_diagram", { noteId: (await setup()).noteId, mermaid: "x" })).result?.isError).toBe(true);
+    await call(alice, "delete_diagram_elements", { noteId, ids: ["api"] });
+    note = await read();
+    expect(note.elements.map(element => element.id)).toEqual(["db", arrowId]);
+    expect(note.elements[1].from).toBeUndefined();
+    await call(alice, "draw_diagram", { noteId, clear: true });
+    expect(await read()).toMatchObject({ elements: [], pendingMermaid: [] });
   });
 
   test("ticks off and reschedules To-do todos", async () => {

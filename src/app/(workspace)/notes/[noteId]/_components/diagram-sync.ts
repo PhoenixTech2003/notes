@@ -1,0 +1,224 @@
+import {
+  CaptureUpdateAction, convertToExcalidrawElements, getCommonBounds, getSceneVersion, newElementWith, restoreElements,
+} from "@excalidraw/excalidraw";
+import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
+import type { BinaryFileData, BinaryFiles, ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
+import {
+  ELEMENT, FILE, MAX_CHARS, MAX_KEYS, MERMAID, MERMAID_ERROR, TEXT, readElements, readMermaid, sceneText, type SceneElement,
+} from "@/lib/templates/diagram";
+
+type Values = Record<string, string>;
+const SAVE_DELAY_MS = 500;
+const NEVER = { captureUpdate: CaptureUpdateAction.NEVER } as const;
+
+/** The images a diagram shows, as Excalidraw loads them. */
+export function readFiles(values: Values): BinaryFiles {
+  const files: BinaryFiles = {};
+  for (const [key, json] of Object.entries(values)) {
+    if (!key.startsWith(FILE)) continue;
+    try { files[key.slice(FILE.length)] = JSON.parse(json) as BinaryFileData; } catch {}
+  }
+  return files;
+}
+/** Elements bottom to top by their fractional index; ones without a place yet stay on top, in the order given. */
+const inOrder = <T extends { index?: string | null }>(elements: readonly T[]) =>
+  [...elements].sort((a, b) => ((a.index ?? "￿") < (b.index ?? "￿") ? -1 : (a.index ?? "￿") > (b.index ?? "￿") ? 1 : 0));
+const centre = (element: ExcalidrawElement) => {
+  const end = "points" in element ? element.points.at(-1) : undefined;
+  return end ? [element.x + end[0] / 2, element.y + end[1] / 2] : [element.x + element.width / 2, element.y + element.height / 2];
+};
+
+/**
+ * Keeps an Excalidraw canvas and a note's template values the same: edits made
+ * here are saved one key per changed element, and elements changed elsewhere
+ * (another device, or an AI agent) are drawn in. An element edited here since
+ * it was last saved keeps this device's version.
+ */
+export function createDiagramSync({ read, write, report }: {
+  read: () => Values;
+  write: (patch: Values) => void;
+  /** Why the diagram cannot be saved, or "" once it can. */
+  report: (problem: string) => void;
+}) {
+  /** Every element and file key as this device last read or wrote it. */
+  const known = new Map<string, string>();
+  const drawing = new Set<string>();
+  let api: ExcalidrawImperativeAPI | null = null;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let measuring = false;
+
+  const initial = read();
+  for (const [key, value] of Object.entries(initial)) if (key.startsWith(ELEMENT) || key.startsWith(FILE)) known.set(key, value);
+  const initialElements = restoreElements(readElements(initial) as unknown as ExcalidrawElement[], null, { repairBindings: true });
+  /** The scene as last saved or received, so only edits made here are saved. */
+  let version = getSceneVersion(initialElements);
+
+  function save() {
+    clearTimeout(timer);
+    timer = undefined;
+    if (!api) return;
+    const next = new Map(known);
+    const patch: Values = {};
+    const set = (key: string, value: string) => {
+      if ((next.get(key) ?? "") === value) return;
+      patch[key] = value;
+      if (value) next.set(key, value); else next.delete(key);
+    };
+    const elements = api.getSceneElementsIncludingDeleted();
+    const live = elements.filter((element) => !element.isDeleted);
+    const files = api.getFiles();
+    const kept = new Set<string>();
+    for (const element of live) {
+      set(`${ELEMENT}${element.id}`, JSON.stringify(element));
+      kept.add(`${ELEMENT}${element.id}`);
+      const file = element.type === "image" && element.fileId ? files[element.fileId] : undefined;
+      if (!file) continue;
+      const { id, mimeType, dataURL, created } = file;
+      set(`${FILE}${id}`, JSON.stringify({ id, mimeType, dataURL, created }));
+      kept.add(`${FILE}${id}`);
+    }
+    // Deleted here, or dropped when a file was opened over the canvas.
+    for (const key of known.keys()) if (!kept.has(key)) set(key, "");
+    const text = sceneText(live as unknown as SceneElement[]);
+    if ((read()[TEXT] ?? "") !== text) patch[TEXT] = text;
+    if (!Object.keys(patch).length) return;
+    let size = 0;
+    for (const [key, value] of next) size += key.length + value.length;
+    if (next.size > MAX_KEYS || size > MAX_CHARS)
+      return report("This diagram is too large to save. Remove some elements or images, or continue in a new diagram.");
+    report("");
+    known.clear();
+    for (const [key, value] of next) known.set(key, value);
+    write(patch);
+  }
+  const saveSoon = () => {
+    clearTimeout(timer);
+    timer = setTimeout(save, SAVE_DELAY_MS);
+  };
+
+  /** Text an agent wrote arrives with estimated sizes: measure it and centre labels on their shapes. */
+  async function measure() {
+    if (measuring || !api?.getSceneElements().some((element) => element.customData?.agent)) return;
+    measuring = true;
+    try {
+      await document.fonts.load("20px Excalifont").catch(() => undefined);
+      const elements = restoreElements(api.getSceneElementsIncludingDeleted(), null, { refreshDimensions: true, repairBindings: true });
+      const byId = new Map(elements.map((element) => [element.id, element]));
+      api.updateScene({
+        ...NEVER,
+        elements: elements.map((element) => {
+          if (!element.customData?.agent) return element;
+          const container = element.type === "text" && element.containerId ? byId.get(element.containerId) : undefined;
+          if (!container) return newElementWith(element, { customData: undefined });
+          const [x, y] = centre(container);
+          return newElementWith(element, { customData: undefined, x: x - element.width / 2, y: y - element.height / 2 });
+        }),
+      });
+      saveSoon();
+    } finally {
+      measuring = false;
+    }
+  }
+
+  /** Draws Mermaid code an agent sent, beside what is already there. Every device gives its elements the same ids. */
+  async function drawMermaid(id: string, code: string) {
+    try {
+      const { parseMermaidToExcalidraw } = await import("@excalidraw/mermaid-to-excalidraw");
+      const { elements: skeleton, files } = await parseMermaidToExcalidraw(code);
+      if (!api) return;
+      const converted = convertToExcalidrawElements(skeleton, { regenerateIds: true });
+      const ids = new Map(converted.map((element, at) => [element.id, `${id}-${at}`]));
+      const mine = new Set(ids.values());
+      let drawn = JSON.parse(JSON.stringify(converted), (_key, value: unknown) =>
+        (typeof value === "string" ? ids.get(value) ?? value : value)) as ExcalidrawElement[];
+      const existing = api.getSceneElements();
+      const [left, top] = getCommonBounds(drawn);
+      const [, existingTop, existingRight] = existing.length ? getCommonBounds(existing) : [0, top, left - 80];
+      drawn = drawn.map((element) => ({ ...element, x: element.x + existingRight + 80 - left, y: element.y + existingTop - top, index: null }));
+      if (files) api.addFiles(Object.values(files));
+      api.updateScene({
+        elements: restoreElements([...api.getSceneElementsIncludingDeleted().filter((element) => !mine.has(element.id)), ...drawn], null),
+        captureUpdate: CaptureUpdateAction.IMMEDIATELY,
+      });
+      api.scrollToContent(api.getSceneElements().filter((element) => mine.has(element.id)), { fitToViewport: true, viewportZoomFactor: 0.8, animate: true });
+      save();
+      write({ [`${MERMAID}${id}`]: "" });
+    } catch (cause) {
+      const error = cause instanceof Error ? cause.message : String(cause);
+      write({ [`${MERMAID}${id}`]: "", [`${MERMAID_ERROR}${id}`]: error.slice(0, 500) });
+    }
+  }
+  function drawPending(values: Values) {
+    for (const { id, code } of readMermaid(values)) {
+      if (drawing.has(id)) continue;
+      drawing.add(id);
+      void drawMermaid(id, code);
+    }
+  }
+
+  /** Draws in what changed in the note's values since this device last read them. */
+  function receive(values: Values) {
+    if (!api) return;
+    const scene = api.getSceneElementsIncludingDeleted();
+    const local = new Map(scene.map((element) => [element.id, element]));
+    // Edited here and not saved yet: this device's version stands, and is saved next.
+    const unsaved = (key: string) => {
+      const mine = local.get(key.slice(ELEMENT.length));
+      return !!mine && (mine.isDeleted ? known.has(key) : JSON.stringify(mine) !== known.get(key));
+    };
+    const incoming = new Map<string, ExcalidrawElement>();
+    const gone = new Set<string>();
+    for (const [key, value] of Object.entries(values)) {
+      if (known.get(key) === value) continue;
+      if (key.startsWith(FILE)) {
+        known.set(key, value);
+        api.addFiles(Object.values(readFiles({ [key]: value })));
+      } else if (key.startsWith(ELEMENT) && !unsaved(key)) {
+        try {
+          const element = JSON.parse(value) as ExcalidrawElement;
+          incoming.set(element.id, element);
+          known.set(key, value);
+        } catch {}
+      }
+    }
+    for (const key of [...known.keys()]) {
+      if (key in values || (key.startsWith(ELEMENT) && unsaved(key))) continue;
+      known.delete(key);
+      if (key.startsWith(ELEMENT)) gone.add(key.slice(ELEMENT.length));
+    }
+    if (incoming.size || gone.size) {
+      const merged = [...scene.filter((element) => !gone.has(element.id) && !incoming.has(element.id)), ...incoming.values()];
+      api.updateScene({ ...NEVER, elements: restoreElements(inOrder(merged), null, { repairBindings: true }) });
+      // Not this device's edit, so there is nothing new to save.
+      version = getSceneVersion(api.getSceneElementsIncludingDeleted());
+      void measure();
+    }
+    drawPending(values);
+  }
+
+  return {
+    initialData: {
+      elements: initialElements,
+      files: readFiles(initial),
+      scrollToContent: true,
+    },
+    attach(next: ExcalidrawImperativeAPI) {
+      api = next;
+      void measure();
+      // Anything that arrived while the canvas was loading, and Mermaid code waiting to be drawn.
+      receive(read());
+    },
+    /** Excalidraw's `onChange`, which also fires for scrolling and selecting. */
+    changed(elements: readonly ExcalidrawElement[]) {
+      const next = getSceneVersion(elements);
+      if (next === version) return;
+      version = next;
+      saveSoon();
+    },
+    save,
+    receive,
+    openMermaid() {
+      api?.updateScene({ ...NEVER, appState: { openDialog: { name: "ttd", tab: "mermaid" } } });
+    },
+  };
+}
