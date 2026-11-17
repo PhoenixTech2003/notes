@@ -42,6 +42,13 @@ export function createDiagramSync({ read, write, report }: {
 }) {
   /** Every element and file key as this device last read or wrote it. */
   const known = new Map<string, string>();
+  /**
+   * Each element's `versionNonce`, which Excalidraw changes with every edit, as
+   * of when it was last saved or received. An element is edited here exactly
+   * when its nonce has moved on; comparing JSON would not do, because
+   * Excalidraw tidies elements as it loads them.
+   */
+  const synced = new Map<string, number>();
   const drawing = new Set<string>();
   let api: ExcalidrawImperativeAPI | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -54,6 +61,7 @@ export function createDiagramSync({ read, write, report }: {
   const initialElements = restoreElements(readElements(initial) as unknown as ExcalidrawElement[], null, { repairBindings: true });
   /** The scene as last saved or received, so only edits made here are saved. */
   let version = getSceneVersion(initialElements);
+  for (const element of initialElements) synced.set(element.id, element.versionNonce);
 
   function save() {
     clearTimeout(timer);
@@ -70,9 +78,15 @@ export function createDiagramSync({ read, write, report }: {
     const live = elements.filter((element) => !element.isDeleted);
     const files = api.getFiles();
     const kept = new Set<string>();
+    const saved: ExcalidrawElement[] = [];
     for (const element of live) {
-      set(`${ELEMENT}${element.id}`, JSON.stringify(element));
-      kept.add(`${ELEMENT}${element.id}`);
+      const key = `${ELEMENT}${element.id}`;
+      kept.add(key);
+      // Only what was edited here is written, so a stale copy never replaces another device's edit.
+      if (!known.has(key) || synced.get(element.id) !== element.versionNonce) {
+        set(key, JSON.stringify(element));
+        saved.push(element);
+      }
       const file = element.type === "image" && element.fileId ? files[element.fileId] : undefined;
       if (!file) continue;
       const { id, mimeType, dataURL, created } = file;
@@ -91,6 +105,8 @@ export function createDiagramSync({ read, write, report }: {
     report("");
     known.clear();
     for (const [key, value] of next) known.set(key, value);
+    for (const element of saved) synced.set(element.id, element.versionNonce);
+    for (const id of [...synced.keys()]) if (!known.has(`${ELEMENT}${id}`)) synced.delete(id);
     write(patch);
   }
   const saveSoon = () => {
@@ -167,7 +183,7 @@ export function createDiagramSync({ read, write, report }: {
     // Edited here and not saved yet: this device's version stands, and is saved next.
     const unsaved = (key: string) => {
       const mine = local.get(key.slice(ELEMENT.length));
-      return !!mine && (mine.isDeleted ? known.has(key) : JSON.stringify(mine) !== known.get(key));
+      return !!mine && (mine.isDeleted ? known.has(key) : synced.get(mine.id) !== mine.versionNonce);
     };
     const incoming = new Map<string, ExcalidrawElement>();
     const gone = new Set<string>();
@@ -187,13 +203,17 @@ export function createDiagramSync({ read, write, report }: {
     for (const key of [...known.keys()]) {
       if (key in values || (key.startsWith(ELEMENT) && unsaved(key))) continue;
       known.delete(key);
-      if (key.startsWith(ELEMENT)) gone.add(key.slice(ELEMENT.length));
+      if (!key.startsWith(ELEMENT)) continue;
+      gone.add(key.slice(ELEMENT.length));
+      synced.delete(key.slice(ELEMENT.length));
     }
     if (incoming.size || gone.size) {
       const merged = [...scene.filter((element) => !gone.has(element.id) && !incoming.has(element.id)), ...incoming.values()];
       api.updateScene({ ...NEVER, elements: restoreElements(inOrder(merged), null, { repairBindings: true }) });
       // Not this device's edit, so there is nothing new to save.
-      version = getSceneVersion(api.getSceneElementsIncludingDeleted());
+      const drawn = api.getSceneElementsIncludingDeleted();
+      version = getSceneVersion(drawn);
+      for (const element of drawn) if (incoming.has(element.id)) synced.set(element.id, element.versionNonce);
       void measure();
     }
     drawPending(values);
