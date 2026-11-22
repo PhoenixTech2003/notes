@@ -5,7 +5,7 @@ import { ownedNote, trail } from "../model";
 import { calendarTodoValidator, PRIORITIES } from "../validators";
 import { BRAINSTORMING, brainstormNotes, brainstormTasks, readLink } from "./todo_link";
 import { pdfTemplates, templates } from "../../src/lib/templates";
-import { diagram, readElements, readMermaid, readMermaidErrors, type SceneElement } from "../../src/lib/templates/diagram";
+import { diagram, pageHtml, readElements, readMermaid, readMermaidErrors, type SceneElement } from "../../src/lib/templates/diagram";
 import { uploadedTemplateId, uploadedTemplateKey } from "../../src/lib/templates/uploaded";
 import { readDiagram } from "./diagram_store";
 
@@ -112,7 +112,7 @@ export const listNotes = internalQuery({
 
 const diagramElementValidator = v.object({
   id: v.string(), type: v.string(), x: v.number(), y: v.number(), width: v.number(), height: v.number(),
-  text: v.optional(v.string()), from: v.optional(v.string()), to: v.optional(v.string()),
+  text: v.optional(v.string()), html: v.optional(v.string()), from: v.optional(v.string()), to: v.optional(v.string()),
 });
 const MAX_READ_ELEMENTS = 8000;
 /** A diagram as an agent reads it: a shape's label is its `text`, and an arrow names what it joins. */
@@ -128,8 +128,9 @@ function describeDiagram(values: Record<string, string>) {
     elements: shapes.slice(0, MAX_READ_ELEMENTS).map(element => {
       const text = element.type === "text" ? element.text : labels.get(element.id);
       const from = (element.startBinding as Binding)?.elementId, to = (element.endBinding as Binding)?.elementId;
+      const html = pageHtml(element);
       return {
-        id: element.id, type: element.type,
+        id: element.id, type: html === undefined ? element.type : "html", ...(html === undefined ? {} : { html }),
         x: Math.round(element.x), y: Math.round(element.y), width: Math.round(element.width), height: Math.round(element.height),
         ...(text ? { text } : {}), ...(from ? { from } : {}), ...(to ? { to } : {}),
       };

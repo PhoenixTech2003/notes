@@ -50,7 +50,7 @@ export const mcp: McpServer = new McpServer(components.mcp, {
     "The user's notes app. Notes live in folders; a note is a rich-text note, a brainstorming note (a list of tasks), a filled-in form, or a diagram. " +
     "Find notes with search_notes or list_notes, then read_note for the full content. " +
     "Create, rename, move and delete folders and notes; write a rich-text note's body as HTML with write_note_body; " +
-    "fill a form with fill_form; add, change and delete brainstorming tasks; draw on a diagram with draw_diagram, from Mermaid code or shapes and arrows. " +
+    "fill a form with fill_form; add, change and delete brainstorming tasks; draw on a diagram with draw_diagram, from Mermaid code, shapes and arrows, or HTML pages for UI mockups. " +
     "Brainstorming tasks can be sent to the user's To-do app with transfer_brainstorm_task; todo_calendar shows what To-do has due, " +
     "and complete_todo and reschedule_todo change To-do's todos.",
   consentUrl: `${env.SITE_URL}/connect/agent`,
@@ -326,6 +326,9 @@ export const mcp: McpServer = new McpServer(components.mcp, {
         "`elements` are drawn at once, where you place them: \"rectangle\", \"ellipse\" and \"diamond\" take `x`, `y` (top-left, in pixels, y downwards) and " +
         "optionally `width`, `height` and a `text` label; \"text\" takes `x`, `y` and `text`; \"arrow\" and \"line\" run `from` one element's id `to` another's " +
         "(give elements your own short `id` to join them in the same call), or from `x`, `y` across `width` and down `height`, with an optional `text` label. " +
+        "\"html\" takes `x`, `y`, `html` and optionally `width` and `height` (default 800 by 600): a whole web page (HTML, CSS and JavaScript) shown live on the canvas, " +
+        "for UI mockups and prototypes. It runs in a sandboxed frame, cut off from the app and its data, so make it self-contained; scripts and CDN links work. " +
+        "The user can download it as an .html file. " +
         "Leave about 60 pixels between shapes. Colours are CSS colours, e.g. `backgroundColor` \"#a5d8ff\". Returns the new elements' ids, in order.",
       args: { noteId: v.string(), mermaid: v.optional(v.string()), elements: v.optional(v.array(shapeValidator)), clear: v.optional(v.boolean()) },
       returns: v.object({ ids: v.array(v.string()) }),
@@ -339,7 +342,8 @@ export const mcp: McpServer = new McpServer(components.mcp, {
     update_diagram_elements: tool({
       description:
         "Move, resize, restyle or relabel elements of a diagram, by the ids read_note lists. Send only what changes: `x`, `y`, `width`, `height`, " +
-        "`text` (\"\" removes a label), `strokeColor`, `backgroundColor`, `strokeStyle`. Labels and attached arrows follow a shape that moves.",
+        "`text` (\"\" removes a label), `html` (an html element's whole new page; read_note returns the current one), `strokeColor`, `backgroundColor`, `strokeStyle`. " +
+        "Labels and attached arrows follow a shape that moves.",
       args: { noteId: v.string(), elements: v.array(shapeChangeValidator) },
       returns: done,
       annotations: { ...edit, idempotentHint: true },

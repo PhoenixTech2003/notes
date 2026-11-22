@@ -1,7 +1,7 @@
 import { ConvexError, v, type Infer } from "convex/values";
 import { internalMutation, type MutationCtx } from "../_generated/server";
 import {
-  diagram, ELEMENT, FILE, MERMAID, MERMAID_ERROR, TEXT, readElements, sceneText,
+  diagram, ELEMENT, FILE, MAX_PAGE_CHARS, MERMAID, MERMAID_ERROR, TEXT, pageData, readElements, sceneText,
   type SceneElement,
 } from "../../src/lib/templates/diagram";
 import { liveNote, writeValues } from "./agent_edits";
@@ -28,10 +28,12 @@ const style = {
 const box = { x: v.optional(v.number()), y: v.optional(v.number()), width: v.optional(v.number()), height: v.optional(v.number()) };
 export const shapeValidator = v.object({
   id: v.optional(v.string()),
-  type: v.union(v.literal("rectangle"), v.literal("ellipse"), v.literal("diamond"), v.literal("text"), v.literal("arrow"), v.literal("line")),
-  text: v.optional(v.string()), from: v.optional(v.string()), to: v.optional(v.string()), ...box, ...style,
+  type: v.union(
+    v.literal("rectangle"), v.literal("ellipse"), v.literal("diamond"), v.literal("text"), v.literal("arrow"), v.literal("line"), v.literal("html"),
+  ),
+  text: v.optional(v.string()), html: v.optional(v.string()), from: v.optional(v.string()), to: v.optional(v.string()), ...box, ...style,
 });
-export const shapeChangeValidator = v.object({ id: v.string(), text: v.optional(v.string()), ...box, ...style });
+export const shapeChangeValidator = v.object({ id: v.string(), text: v.optional(v.string()), html: v.optional(v.string()), ...box, ...style });
 type Shape = Infer<typeof shapeValidator>;
 type ShapeChange = Infer<typeof shapeChangeValidator>;
 
@@ -39,6 +41,10 @@ const FONT_SIZE = 20;
 const LINE_HEIGHT = 1.25;
 const GAP = 6;
 const DIGITS = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+const checkPage = (html: string) => {
+  if (!html.trim() || html.length > MAX_PAGE_CHARS) throw new ConvexError(`An html element's \`html\` is a page of up to ${MAX_PAGE_CHARS.toLocaleString("en")} characters`);
+  return html;
+};
 const random = () => Math.floor(Math.random() * 2 ** 31);
 const isLinear = (element: SceneElement) => element.type === "arrow" || element.type === "line";
 const isLabel = (element: SceneElement) => element.type === "text" && !!element.containerId;
@@ -206,6 +212,13 @@ function openScene(values: Record<string, string>) {
         return id;
       }
       if (!placed) throw new ConvexError(`Give the ${type} an \`x\` and \`y\``);
+      // Excalidraw shows an "iframe" element's page in a sandboxed frame, with scripts but without the app's origin.
+      if (type === "html") {
+        if (shape.html === undefined) throw new ConvexError("An html element needs `html`");
+        if (shape.text) throw new ConvexError("An html element has no `text` label; put words in its page or in a text element");
+        create(id, "iframe", { ...shape, width: shape.width ?? 800, height: shape.height ?? 600 }, { customData: pageData(checkPage(shape.html)) });
+        return id;
+      }
       if (type === "text") {
         if (!shape.text) throw new ConvexError("A text element needs `text`");
         write(create(id, type, shape, {
@@ -223,6 +236,10 @@ function openScene(values: Record<string, string>) {
     change(change: ShapeChange) {
       const element = get(change.id);
       if (isLabel(element)) throw new ConvexError(`"${change.id}" is the label of "${element.containerId}"; set that element's \`text\` instead`);
+      const page = element.type === "iframe";
+      if (change.html !== undefined && !page) throw new ConvexError(`"${change.id}" is not an html element`);
+      if (change.text !== undefined && page) throw new ConvexError(`"${change.id}" is an html element; change its \`html\` instead`);
+      if (change.html !== undefined) element.customData = pageData(checkPage(change.html));
       restyle(element, change);
       if (isLinear(element)) {
         const [dx, dy] = lastPoint(element);

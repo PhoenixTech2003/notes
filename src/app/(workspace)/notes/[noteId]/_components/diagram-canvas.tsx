@@ -5,13 +5,14 @@ import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from "reac
 import { Excalidraw, MainMenu } from "@excalidraw/excalidraw";
 import { useValue } from "@legendapp/state/react";
 import { useAction, useConvex } from "convex/react";
-import { WorkflowIcon } from "lucide-react";
+import { DownloadIcon, WorkflowIcon } from "lucide-react";
 import { api } from "../../../../../../convex/_generated/api";
 import type { Id } from "../../../../../../convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
 import { errorMessage } from "@/lib/error-message";
 import { imageDataUrl, MAX_UPLOAD_BYTES, UPLOADABLE_IMAGES } from "@/lib/diagram-files";
-import { TEXT } from "@/lib/templates/diagram";
+import { pageHtml, TEXT } from "@/lib/templates/diagram";
+import { downloadFile } from "@/lib/utils";
 import { openDiagramDocument, type DiagramDocument } from "@/state/diagram-document";
 import type { Workspace } from "@/state/workspace";
 import { useWorkspace } from "../../../../_components/workspace-provider";
@@ -59,6 +60,8 @@ function LoadedCanvas({ noteId, diagram }: { noteId: string; diagram: DiagramDoc
   const version = useValue(diagram.version$);
   const dark = useSyncExternalStore(subscribeToTheme, () => document.documentElement.classList.contains("dark"), () => false);
   const [problem, setProblem] = useState("");
+  // The page of the one selected html element, which the toolbar can download.
+  const [page, setPage] = useState<string>();
   const [sync] = useState(() =>
     createDiagramSync({
       read: () => diagram.read(store.notes$[noteId].templateValues.peek() ?? {}),
@@ -102,15 +105,32 @@ function LoadedCanvas({ noteId, diagram }: { noteId: string; diagram: DiagramDoc
       <Excalidraw
         excalidrawAPI={sync.attach}
         initialData={sync.initialData}
-        onChange={sync.changed}
+        onChange={(elements, appState) => {
+          sync.changed(elements);
+          const [id, ...others] = Object.keys(appState.selectedElementIds);
+          const selected = id && !others.length ? elements.find((element) => element.id === id) : undefined;
+          setPage(selected && pageHtml(selected));
+        }}
         theme={dark ? "dark" : "light"}
         aiEnabled={false}
         UIOptions={{ canvasActions: { toggleTheme: false, changeViewBackgroundColor: false, saveToActiveFile: false } }}
         renderTopRightUI={() => (
-          <Button variant="outline" size="sm" onClick={sync.openMermaid}>
-            <WorkflowIcon data-icon="inline-start" />
-            Mermaid
-          </Button>
+          <div className="flex gap-2">
+            {page !== undefined && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => downloadFile(page, `${store.notes$[noteId].title.peek() || "Page"}.html`, "text/html")}
+              >
+                <DownloadIcon data-icon="inline-start" />
+                HTML
+              </Button>
+            )}
+            <Button variant="outline" size="sm" onClick={sync.openMermaid}>
+              <WorkflowIcon data-icon="inline-start" />
+              Mermaid
+            </Button>
+          </div>
         )}
       >
         <MainMenu>

@@ -5,7 +5,7 @@ import type { Id } from "../../convex/_generated/dataModel";
 import { hostExcalidrawFonts } from "@/lib/excalidraw-assets";
 import { getTemplate, type PdfTemplate } from "@/lib/templates";
 import { readTasks } from "@/lib/templates/brainstorming";
-import { readElements, storedFiles } from "@/lib/templates/diagram";
+import { pageHtml, readElements, storedFiles } from "@/lib/templates/diagram";
 import { fetchDiagram } from "@/lib/diagram-files";
 import { toPdfTemplate, uploadedTemplateId } from "@/lib/templates/uploaded";
 import type { Note, Workspace } from "@/state/workspace";
@@ -59,7 +59,7 @@ async function diagramSvg(values: Record<string, string>) {
 /**
  * Zips a folder with everything in it: folders become directories, notes
  * PDFs, forms their filled-in PDF, brainstorming notes Markdown checklists and
- * diagrams SVGs. Note bodies come from the server as last synced, so this
+ * diagrams SVGs, with the HTML pages they show. Note bodies come from the server as last synced, so this
  * needs a connection. Resolves to the zip and the notes that were left out.
  */
 export async function zipFolder(client: ConvexReactClient, store: Workspace, folderId: string) {
@@ -105,6 +105,9 @@ export async function zipFolder(client: ConvexReactClient, store: Workspace, fol
         else if (kind === "diagram") {
           const values = note.remoteId ? await fetchDiagram(client, note.remoteId as Id<"notes">, note.templateValues) : note.templateValues;
           addFile(directory, title, ".svg", strToU8(await diagramSvg(values)));
+          // The SVG only outlines HTML elements, so their pages go alongside it.
+          const pages = readElements(values).filter((element) => !element.isDeleted).flatMap((element) => pageHtml(element) ?? []);
+          pages.forEach((html, at) => addFile(directory, pages.length > 1 ? `${title} page ${at + 1}` : `${title} page`, ".html", strToU8(html)));
         }
         else {
           const template = await formTemplate(note.templateKey);

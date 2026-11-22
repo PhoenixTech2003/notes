@@ -73,3 +73,16 @@ export const readMermaidErrors = (values: Record<string, string>) => entries(val
 export const sceneText = (elements: readonly SceneElement[]) =>
   elements.filter((element) => element.type === "text" && !element.isDeleted && element.text)
     .map((element) => String(element.text).replace(/\s+/g, " ").trim()).join(" · ").slice(0, 5000);
+
+/** The longest page an HTML element holds; its element's row stays well under Convex's 1 MB. */
+export const MAX_PAGE_CHARS = 200_000;
+
+/** The HTML page an element shows: Excalidraw's "iframe" elements render it, sandboxed, from `customData.generationData`. */
+export function pageHtml(element: { type: string; customData?: unknown }) {
+  if (element.type !== "iframe") return undefined;
+  const data = (element.customData as { generationData?: { status?: string; html?: unknown } } | undefined)?.generationData;
+  return data?.status === "done" && typeof data.html === "string" ? data.html : undefined;
+}
+
+/** What makes an element show `html`. */
+export const pageData = (html: string) => ({ generationData: { status: "done" as const, html } });

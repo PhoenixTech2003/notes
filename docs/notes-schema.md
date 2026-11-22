@@ -78,6 +78,14 @@ waits under `mermaid:<id>` until a device draws it, giving its elements ids
 derived from that key so two devices drawing at once agree. Code that fails to
 parse is reported back to the agent under `error:<id>`.
 
+Agents can also place `"html"` elements: whole web pages for UI mockups. They
+are stored as Excalidraw `iframe` elements with the page in
+`customData.generationData` (`pageHtml` and `pageData` in
+`src/lib/templates/diagram.ts`), which Excalidraw renders in a sandboxed frame
+with scripts allowed but not the app's origin. Selecting one shows an "HTML"
+download button on the canvas, and the folder zip saves each page as an
+`.html` file next to the diagram's SVG, which only outlines them.
+
 ## Downloading a folder
 
 "Download as zip" in a folder's menu (`src/lib/folder-zip.ts`) zips the folder

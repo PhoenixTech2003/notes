@@ -328,6 +328,28 @@ describe("the MCP server", () => {
     expect(await read()).toMatchObject({ elements: [], pendingMermaid: [] });
   });
 
+  test("puts HTML pages on a diagram and changes them", async () => {
+    const { t, key, call } = await setup();
+    const alice = await key("alice");
+    const folderId = ((await call(alice, "list_folders")).result?.structuredContent?.folders as { id: string }[])[0].id;
+    const noteId = (await call(alice, "create_note", { folderId, templateKey: "diagram", title: "Mockups" })).result?.structuredContent?.id as string;
+    const read = async () => ((await call(alice, "read_note", { noteId })).result?.structuredContent?.note as
+      { elements: { id: string; type: string; width: number; html?: string }[] }).elements;
+
+    const page = "<style>h1{color:teal}</style><h1>Sign in</h1>";
+    expect((await call(alice, "draw_diagram", { noteId, elements: [{ id: "login", type: "html", x: 0, y: 0, html: page }] })).result?.isError).toBeFalsy();
+    expect(await read()).toMatchObject([{ id: "login", type: "html", width: 800, html: page }]);
+    const stored = JSON.parse((await t.run(ctx => readDiagram(ctx, noteId as Id<"notes">)))["el:login"]) as { type: string; customData: unknown };
+    expect(stored).toMatchObject({ type: "iframe", customData: { generationData: { status: "done", html: page } } });
+
+    await call(alice, "update_diagram_elements", { noteId, elements: [{ id: "login", html: "<h1>Welcome</h1>", width: 400 }] });
+    expect(await read()).toMatchObject([{ id: "login", width: 400, html: "<h1>Welcome</h1>" }]);
+
+    expect((await call(alice, "draw_diagram", { noteId, elements: [{ type: "html", x: 0, y: 0 }] })).result?.isError).toBe(true);
+    expect((await call(alice, "draw_diagram", { noteId, elements: [{ type: "html", x: 0, y: 0, html: "x".repeat(200_001) }] })).result?.isError).toBe(true);
+    expect((await call(alice, "update_diagram_elements", { noteId, elements: [{ id: "login", text: "Hi" }] })).result?.isError).toBe(true);
+  });
+
   test("ticks off and reschedules To-do todos", async () => {
     const { t, key, call } = await setup();
     process.env.TODO_API_URL = "https://todo.example";
