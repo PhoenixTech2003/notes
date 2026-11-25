@@ -1,9 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useAction, useQuery } from "convex/react";
 import { useValue } from "@legendapp/state/react";
-import { LinkIcon, Maximize2Icon, Minimize2Icon, SendIcon } from "lucide-react";
+import { ArrowUpIcon, LinkIcon, Maximize2Icon, Minimize2Icon, SendIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -83,6 +83,18 @@ export function BrainstormPage({ noteId }: { noteId: string }) {
   // The server sends what it holds, so wait until this device has synced.
   const canSend = Boolean(connection && link) && !sending && !syncing && online;
   const [nextLine, setNextLine] = useState("");
+  const scrollRef = useRef<HTMLDivElement>(null);
+
+  /** Adds the composer's line as a task: opened to fill in, or with `stay`, left shut for the next idea. */
+  function addNextLine(stay: boolean) {
+    const title = nextLine.trim();
+    if (!title) return;
+    const id = newId("t");
+    save(addTaskValues(tasks, { title }, id));
+    setNextLine("");
+    if (!stay) setOpen(id, true);
+    requestAnimationFrame(() => scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" }));
+  }
 
   function save(values: Record<string, string>) {
     if (!tasks.length) values = { ...addTaskValues(tasks, {}, draft.id), ...values };
@@ -195,7 +207,9 @@ export function BrainstormPage({ noteId }: { noteId: string }) {
         </div>
       )}
 
-      <div className="min-h-0 flex-1 overflow-y-auto px-2 py-3 sm:px-6 sm:py-6">
+      <div className="relative flex min-h-0 flex-1 flex-col">
+      {/* Bottom padding keeps the last card clear of the floating composer. */}
+      <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto px-2 pt-3 pb-28 sm:px-6 sm:pt-6">
         <div className="note-sheet">
           {/* Keyed by the title so a rename from elsewhere shows up here. */}
           <Textarea
@@ -266,31 +280,40 @@ export function BrainstormPage({ noteId }: { noteId: string }) {
                   sendDisabled={!canSend}
                 />
               ))}
-              <li className="flex items-center gap-3 rounded-xl border border-dashed border-border py-3 pr-4 pl-4 transition-colors focus-within:border-ring/60 focus-within:bg-card">
-                <Input
-                  value={nextLine}
-                  aria-label="New task"
-                  placeholder="Write the next idea"
-                  autoComplete="off"
-                  className="h-auto flex-1 rounded-none border-0 bg-transparent p-0 font-serif text-lg shadow-none placeholder:text-muted-foreground/50 focus-visible:ring-0 md:text-lg dark:bg-transparent"
-                  onChange={(event) => setNextLine(event.target.value)}
-                  onKeyDown={(event) => {
-                    const title = nextLine.trim();
-                    if (event.key !== "Enter" || !title) return;
-                    const id = newId("t");
-                    save(addTaskValues(tasks, { title }, id));
-                    setNextLine("");
-                    // Enter opens the new card to fill in; Shift+Enter stays on this line for the next idea.
-                    if (!event.shiftKey) setOpen(id, true);
-                  }}
-                />
-                <span aria-hidden className="shrink-0 font-mono text-xs text-muted-foreground/40">
-                  ⏎ open · ⇧⏎ next
-                </span>
-              </li>
             </ol>
           </DueAgendaContext>
         </div>
+      </div>
+      {/* The composer floats over the sheet's foot, like the phone's. */}
+      <form
+        className="pointer-events-none absolute inset-x-0 bottom-0 flex justify-center px-3 pb-4 sm:px-6 sm:pb-6"
+        onSubmit={(event) => {
+          event.preventDefault();
+          addNextLine(false);
+        }}
+      >
+        <label className="pointer-events-auto flex w-full max-w-[52rem] cursor-text items-center gap-3 rounded-full border bg-card py-2 pr-2 pl-5 shadow-lg transition-colors focus-within:border-ring/60">
+          <Input
+            value={nextLine}
+            aria-label="New task"
+            placeholder="Add a task"
+            autoComplete="off"
+            className="h-auto flex-1 rounded-none border-0 bg-transparent p-0 text-base shadow-none placeholder:text-muted-foreground/60 focus-visible:ring-0 md:text-base dark:bg-transparent"
+            onChange={(event) => setNextLine(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key !== "Enter") return;
+              event.preventDefault();
+              addNextLine(event.shiftKey);
+            }}
+          />
+          <span aria-hidden className="hidden shrink-0 font-mono text-xs text-muted-foreground/40 sm:inline">
+            ⏎ open · ⇧⏎ next
+          </span>
+          <Button type="submit" size="icon" aria-label="Add task" disabled={!nextLine.trim()} className="shrink-0 rounded-full">
+            <ArrowUpIcon />
+          </Button>
+        </label>
+      </form>
       </div>
     </>
   );
