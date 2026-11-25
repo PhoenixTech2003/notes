@@ -22,6 +22,7 @@ import {
 import { Plugin } from "@tiptap/pm/state";
 import { common, createLowlight } from "lowlight";
 import { fluentEmojiUrl } from "@/lib/emoji";
+import { fragmentToPlainText } from "./clipboard-text";
 
 const lowlight = createLowlight(common);
 
@@ -60,7 +61,16 @@ const PastedStyles = Extension.create({
   name: "pastedStyles",
 
   addProseMirrorPlugins() {
-    return [new Plugin({ props: { transformPastedHTML: cleanPastedHtml } })];
+    return [
+      new Plugin({
+        props: {
+          transformPastedHTML: cleanPastedHtml,
+          // The default joins every block with a blank line, so lists pasted
+          // into WhatsApp and similar apps come out double spaced.
+          clipboardTextSerializer: (slice) => fragmentToPlainText(slice.content),
+        },
+      }),
+    ];
   },
 });
 
